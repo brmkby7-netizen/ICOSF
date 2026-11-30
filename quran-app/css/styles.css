@@ -46,10 +46,11 @@
   --font-ar: 'KFGQPC Hafs', 'Amiri Quran', 'Scheherazade New', 'Traditional Arabic', serif;
   --r-card: 12px;
   --r-sheet: 14px;
-  /* Something rounded that sits ~16px inside a card's corner (a button, a chip, a tile) must be concentric
-     with it: nestedRadius(12px, 16px) = 9.5px (see .claude/skills/nested-corners). Recompute if --r-card
-     or the 16px inset changes. */
-  --r-inset: 9.5px;
+  /* Something rounded that sits in a card's corner (a chip, a button) is concentric with it: it keeps the
+     same gap on both sides of the corner and its radius is the card's minus that gap (see
+     .claude/skills/nested-corners). Corner gap 6px → 12 − 6 = 6px. Recompute both if --r-card changes. */
+  --corner-gap: 6px;
+  --r-inset: calc(var(--r-card) - var(--corner-gap));
   --tabbar-h: 50px;
   --ease: cubic-bezier(0.32, 0.72, 0, 1); /* iOS sheet curve */
   color-scheme: light;
@@ -349,6 +350,7 @@ h1, h2, h3 { margin: 0; font-weight: 700; }
   background-repeat: no-repeat;
   background-position: right center;
   background-size: 9px 14px;
+  border-radius: 0;   /* no visible shape: just the value and its chevron */
 }
 .row-select:focus-visible { outline-offset: 4px; }
 
@@ -419,7 +421,7 @@ h1, h2, h3 { margin: 0; font-weight: 700; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); }
 .btn.ghost { background: none; padding: 0 8px; font-weight: 400; }
 .btn.wide { width: 100%; min-height: 50px; border-radius: 14px; }
-.card .btn.wide, .list .small-btn { border-radius: var(--r-inset); }   /* in a card's corner: concentric */
+.card.explain > .btn.wide:last-of-type { width: calc(100% + 2 * (16px - var(--corner-gap))); margin: 4px calc(var(--corner-gap) - 16px) calc(var(--corner-gap) - 16px); border-radius: var(--r-inset); }
 .small-btn { min-height: 44px; padding: 0 16px; border-radius: 22px; font-size: 15px; }
 .small-btn svg { width: 15px; height: 15px; }
 
@@ -557,8 +559,7 @@ select { border-radius: 10px; }
   flex: none;
   width: 32px;
   height: 32px;
-  border-radius: var(--r-inset);   /* in the corner of the surah list */
-  background: var(--accent-soft);
+  /* a plain number: a tile here would sit 12–16px from the list's corner, too far to be concentric */
   color: var(--accent);
   font: 600 15px/1 var(--font-rounded);
   font-variant-numeric: tabular-nums;
@@ -655,12 +656,11 @@ select { border-radius: 10px; }
 
 .ayah-tools { display: flex; align-items: center; gap: 0; margin: 0 -8px 2px 0; }
 .ayah-num {
+  /* a plain number: a pill here would sit 16–20px from the card's corner, too far to be concentric */
   min-width: 26px;
   height: 22px;
   margin-right: auto;
-  padding: 0 7px;
-  border-radius: 11px;
-  background: var(--fill);
+  padding: 0;
   color: var(--muted);
   font: 600 13px/22px var(--font-rounded);
   text-align: center;
@@ -871,6 +871,8 @@ select { border-radius: 10px; }
   border-radius: var(--r-card);
 }
 .fix-row .btn, .fix-live .btn { border-radius: var(--r-inset); }
+.fix-live { padding: var(--corner-gap); gap: var(--corner-gap); }
+.fix-live #fix-clock { padding: 0 10px; }
 .fix-head { display: flex; justify-content: space-between; align-items: baseline; }
 .fix-head strong { font-weight: 600; }
 .fix-head .mono { color: var(--muted); }
@@ -895,7 +897,7 @@ select { border-radius: 10px; }
 #fix-reset { justify-self: center; font-size: 15px; }
 #fix-reset:disabled { visibility: hidden; }
 .timing-fixed .fix-one { color: var(--accent); }
-.timing-fixed .ayah-num { background: var(--accent-soft); color: var(--accent); }
+.timing-fixed .ayah-num { color: var(--accent); }
 .fix-one { color: var(--muted) !important; }
 .timing-fixed .fix-one { color: var(--accent) !important; }
 
@@ -911,12 +913,14 @@ select { border-radius: 10px; }
 
 .passage {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: space-between;
   gap: 12px;
   min-height: 60px;
-  padding: 8px 16px;
+  padding: var(--corner-gap) var(--corner-gap) var(--corner-gap) 16px;
 }
+.passage > div { align-self: center; padding: 2px 0; }
+.passage .btn { border-radius: var(--r-inset); min-width: 88px; }
 .passage div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .passage strong { font-weight: 400; }
 .passage .muted { font-size: 15px; }
@@ -953,8 +957,8 @@ select { border-radius: 10px; }
 .review-ayah .ayah-num { float: left; margin-top: 6px; }
 .review-ayah .ar { font-size: clamp(1.55rem, 5.4vw, 2rem); line-height: 2.2; }
 .review-ayah[aria-pressed="true"] { background: color-mix(in srgb, var(--red) 12%, transparent); }
-.review-ayah[aria-pressed="true"] .ayah-num { background: var(--red); color: #fff; }
-.review-ayah[aria-pressed="true"] .ayah-num::after { content: ' slipped'; }
+.review-ayah[aria-pressed="true"] .ayah-num { color: var(--danger); font-weight: 700; }
+.review-ayah[aria-pressed="true"] .ayah-num::after { content: ' · slipped'; }
 
 .grade { margin-top: 18px; }
 .grade > p { margin: 0 4px 8px; font-size: 13px; }
@@ -1336,8 +1340,8 @@ body.has-mic { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom
 /* favorites under the Reciter row: one tap to switch */
 .fav-chips {
   display: flex;
-  gap: 8px;
-  padding: 2px 16px 12px;
+  gap: var(--corner-gap);
+  padding: 4px var(--corner-gap) var(--corner-gap);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -1345,11 +1349,13 @@ body.has-mic { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom
 .fav-chips[hidden] { display: none; }
 .list > .fav-chips::before { display: none; }
 .chip {
+  position: relative;
   flex: none;
   max-width: 240px;
-  padding: 6px 12px;
+  min-height: 36px;
+  padding: 0 12px;
   border: 0;
-  border-radius: var(--r-inset);   /* in the corner of the Reciter list: concentric with it */
+  border-radius: var(--r-inset);   /* 6px from the card's corner: 12 − 6 = 6px, concentric */
   background: var(--fill);
   color: var(--ink);
   font-size: 15px;
@@ -1360,6 +1366,7 @@ body.has-mic { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom
   cursor: pointer;
 }
 .chip.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.chip::before { content: ''; position: absolute; inset: -4px 0; }   /* 44px tall tap area */
 
 /* the open list of a dropdown on a computer: full-strength text (the closed value stays grey) */
 .row-select option, .row-select optgroup { color: var(--ink); background: var(--card); }

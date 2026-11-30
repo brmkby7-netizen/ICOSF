@@ -10,6 +10,12 @@ checklist: `.claude/skills/nested-corners/SKILL.md` (use that skill for any bord
 In `quran-app/css/styles.css` nested radii are written as `calc()` from the outer element's token
 (for example `calc(var(--r-card) - 4px)`), so they stay concentric if the outer radius changes.
 
-Applied in Hifz (`--r-inset: 9.5px` = nestedRadius(12px card, 16px inset); `--r-sheet` for sheets). One
-exception: on/off switches keep their capsule shape, since the capsule is the control itself, not a box
-inside a card. An element too small to reach the computed radius gets a full curve (e.g. 12px swatches → 50%).
+Applied in Hifz, with the skill's visual check as the standard (the gap must look even all the way round):
+- Something painted in a card's corner keeps the **same gap on both sides** of the corner, and that gap is
+  small: `--corner-gap: 6px`, so its radius is `--r-inset: calc(var(--r-card) - var(--corner-gap))` = 6px
+  (favorite chips, the Revise buttons, the Download button, the "Play around this ayah" card).
+- Don't rely on the large-padding allowance where an element visibly sits in a corner: at 12–16px from a 12px
+  corner no radius looks concentric. Either bring it to the corner gap, or drop its shape (the surah numbers
+  and ayah numbers are plain numbers for this reason).
+- Exempt: on/off switches (the capsule is the control) and full circles (dots, round icons have no corner).
+- Check with a measured pass over every screen at phone and desktop width, not by eye alone.

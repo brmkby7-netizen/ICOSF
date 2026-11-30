@@ -1913,7 +1913,7 @@ bar.addEventListener('click', (e) => {
 
 // ---------- settings ----------
 
-const APP_VERSION = '2026.11.30-2';
+const APP_VERSION = '2026.11.30-3';
 
 const selectRow = (name, label, options, value) => `
   <label class="row">
