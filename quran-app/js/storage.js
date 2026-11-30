@@ -30,6 +30,7 @@ const DEFAULTS = {
   autoscroll: true,
   keepAwake: true,
   favoriteReciters: [],
+  rangeMode: 'ayat',
   theme: 'auto',
   repeats: 3,
   linkRepeats: 2,

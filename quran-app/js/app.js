@@ -208,22 +208,30 @@ function renderSurah() {
           </button>
         </div>
         <p class="list-footer" id="today-page-note"></p>
+        <div class="seg-control" id="range-mode" role="radiogroup" aria-label="Choose the range by" hidden>
+          <button type="button" role="radio" data-mode="ayat" aria-checked="true">By ayah</button>
+          <button type="button" role="radio" data-mode="pages" aria-checked="false">By page</button>
+        </div>
         <div class="list range-list">
-          <label class="row"><span class="row-label">From ayah</span><select id="from" class="row-select" data-v="${from}"></select></label>
-          <label class="row"><span class="row-label">To ayah</span><select id="to" class="row-select" data-v="${to}"></select></label>
+          <label class="row ayah-row"><span class="row-label">From ayah</span><select id="from" class="row-select" data-v="${from}"></select></label>
+          <label class="row ayah-row"><span class="row-label">To ayah</span><select id="to" class="row-select" data-v="${to}"></select></label>
           <label class="row page-row" hidden><span class="row-label">From page</span><select id="from-page" class="row-select" aria-label="From page"></select></label>
           <label class="row page-row" hidden><span class="row-label">To page</span><select id="to-page" class="row-select" aria-label="To page"></select></label>
         </div>
         <section class="page-track" id="page-track" aria-label="Pages"></section>
         <section class="ctx" id="ctx" aria-label="Understand before you memorize"></section>
-        <div class="list">
-          <label class="row"><span class="row-label">Each ayah</span>
+        <div class="list rep-list">
+          <button type="button" class="row disclose" id="rep-toggle" aria-expanded="false" aria-controls="repeats link gap">
+            <span class="row-label">Repetition</span>
+            <span class="row-value" id="rep-summary"></span>
+          </button>
+          <label class="row rep-row" hidden><span class="row-label">Each ayah</span>
             <select id="repeats" class="row-select">${countOptions(settings.repeats)}</select>
           </label>
-          <label class="row"><span class="row-label">Link together</span>
+          <label class="row rep-row" hidden><span class="row-label">Link together</span>
             <select id="link" class="row-select">${countOptions(settings.linkRepeats)}</select>
           </label>
-          <label class="row"><span class="row-label">Pause to recite</span>
+          <label class="row rep-row" hidden><span class="row-label">Pause to recite</span>
             <select id="gap" class="row-select">${[0, 1, 2, 3, 5, 8].map((v) => `<option value="${v}" ${v === settings.gap ? 'selected' : ''}>${v ? `${v} s` : 'None'}</option>`).join('')}</select>
           </label>
         </div>
@@ -232,11 +240,12 @@ function renderSurah() {
           <button class="btn primary wide" id="start" type="button">${icons.play}<span id="start-label">Start</span></button>
         </div>
         <div class="session-choice" id="move-on-box" hidden>
-          <button class="btn wide move-on" id="move-on" type="button"><span id="move-on-label"></span>${icons.next}</button>
+          <div class="move-row">
+            <button class="btn move-on" id="move-on" type="button"><span class="mv-title">${icons.next}Move on</span><span class="mv-sub" id="move-on-label"></span></button>
+            <button class="btn move-on" id="next-page" type="button" hidden><span class="mv-title">${icons.next}Next page</span><span class="mv-sub" id="next-page-label"></span></button>
+          </div>
           <p class="list-footer plan" id="move-on-plan"></p>
           <p class="list-footer move-on-meaning" id="move-on-meaning"></p>
-          <button class="btn wide next-page" id="next-page" type="button" hidden><span id="next-page-label"></span>${icons.next}</button>
-          <p class="list-footer plan" id="next-page-plan"></p>
         </div>
         <p class="list-footer plan" id="end-note" hidden></p>
       </div>
@@ -285,6 +294,17 @@ function renderSurah() {
     if (b) location.hash = `#/test/${current.num}/${b.dataset.testRange}`;
   });
   $('#next-page').addEventListener('click', moveOnPage);
+  $('#range-mode').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mode]');
+    if (!b || b.dataset.mode === settings.rangeMode) return;
+    saveSettings({ rangeMode: b.dataset.mode });
+    applyRangeMode();
+  });
+  $('#rep-toggle').addEventListener('click', () => {
+    const open = $('#rep-toggle').getAttribute('aria-expanded') !== 'true';
+    $('#rep-toggle').setAttribute('aria-expanded', String(open));
+    for (const row of document.querySelectorAll('.rep-row')) row.hidden = !open;
+  });
   $('#ctx').addEventListener('click', onContextClick);
   $('#start').addEventListener('click', startRange);
   $('#move-on').addEventListener('click', moveOn);
@@ -572,18 +592,21 @@ function updatePlan() {
   $('#move-on-box').hidden = !canMove;
   if (canMove) {
     const next = moveOnSteps(r);
-    $('#move-on-label').textContent = `Move on: ayat ${span(r.from + 1, r.to + 1)}`;
+    $('#move-on-label').textContent = `ayat ${span(r.from + 1, r.to + 1)}`;
+    $('#move-on').setAttribute('aria-label', `Move on: ayat ${span(r.from + 1, r.to + 1)}`);
     $('#move-on-plan').textContent = `New ayah ${r.to + 1} ×${r.repeats}, then ${span(r.from + 1, r.to + 1)} together, on repeat until you move on again`;
     showMeaningOf(r.to + 1, $('#move-on-meaning'));
   }
   if (movedTo && movedTo !== r.to) movedTo = 0;
   const np = canMove ? nextPageOf(r) : null;
   $('#next-page').hidden = !np;
-  $('#next-page-plan').textContent = '';
   if (np) {
-    $('#next-page-label').textContent = np.rest ? `Rest of page ${np.page}: ayat ${span(np.from, np.to)}` : `Next page: page ${np.page}`;
-    $('#next-page-plan').textContent = `${np.rest ? '' : `Ayat ${span(np.from, np.to)}, `}built up ayah by ayah, then on repeat until you move on. Ayat ${span(r.from, r.to)} go to your revision.`;
+    $('#next-page-label').textContent = np.rest ? `rest of page ${np.page}` : `page ${np.page}`;
+    const what = `${np.rest ? `Rest of page ${np.page}` : `Next page: page ${np.page}`}, ayat ${span(np.from, np.to)}. Ayat ${span(r.from, r.to)} go to your revision.`;
+    $('#next-page').setAttribute('aria-label', what);
+    $('#next-page').title = what;
   }
+  $('#rep-summary').textContent = `${r.repeats}× each · linked ${r.link}×${r.gap ? ` · ${r.gap} s pause` : ''}`;
   syncPages(r);
   renderPageTrack(r);
   updateTodayPage(r);
@@ -913,9 +936,19 @@ function setRange(from, to) {
   updatePlan();
 }
 
+// "By ayah" shows From/To ayah, "By page" shows From/To page (both always describe the same range)
+function applyRangeMode() {
+  const hasPages = pages.pagesOf(current.num).length > 0;
+  const byPage = hasPages && settings.rangeMode === 'pages';
+  $('#range-mode').hidden = !hasPages;
+  for (const b of document.querySelectorAll('#range-mode [data-mode]')) b.setAttribute('aria-checked', String((b.dataset.mode === 'pages') === byPage));
+  for (const row of document.querySelectorAll('.ayah-row')) row.hidden = byPage;
+  for (const row of document.querySelectorAll('.page-row')) row.hidden = !byPage;
+}
+
 function fillPageSelects(max) {
   const list = pages.pagesOf(current.num);
-  for (const row of document.querySelectorAll('.page-row')) row.hidden = !list.length;
+  applyRangeMode();
   if (!list.length) return;
   const opts = list.map((pg) => `<option value="${pg.page}" ${pg.from > max ? 'disabled' : ''}>Page ${pg.page}</option>`).join('');
   $('#from-page').innerHTML = opts;
@@ -1864,7 +1897,7 @@ player.onState((s) => {
 // "Move on: ayat 2–6" when the range on the open surah page can still move forward.
 function moveOnLabel(meta) {
   if (!meta?.range || !current || meta.surah !== current.num || !$('#move-on-box') || $('#move-on-box').hidden) return '';
-  return esc($('#move-on-label').textContent);
+  return esc(`Move on: ${$('#move-on-label').textContent}`);
 }
 
 function hideBar() {
@@ -1880,7 +1913,7 @@ bar.addEventListener('click', (e) => {
 
 // ---------- settings ----------
 
-const APP_VERSION = '2026.11.26-1';
+const APP_VERSION = '2026.11.30-1';
 
 const selectRow = (name, label, options, value) => `
   <label class="row">
