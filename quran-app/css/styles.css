@@ -45,6 +45,11 @@
   --font-rounded: ui-rounded, 'SF Pro Rounded', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font-ar: 'KFGQPC Hafs', 'Amiri Quran', 'Scheherazade New', 'Traditional Arabic', serif;
   --r-card: 12px;
+  --r-sheet: 14px;
+  /* Something rounded that sits ~16px inside a card's corner (a button, a chip, a tile) must be concentric
+     with it: nestedRadius(12px, 16px) = 9.5px (see .claude/skills/nested-corners). Recompute if --r-card
+     or the 16px inset changes. */
+  --r-inset: 9.5px;
   --tabbar-h: 50px;
   --ease: cubic-bezier(0.32, 0.72, 0, 1); /* iOS sheet curve */
   color-scheme: light;
@@ -138,7 +143,9 @@ body.has-player { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bot
 a { color: var(--accent); text-decoration: none; }
 button, select, input { font: inherit; color: inherit; letter-spacing: inherit; }
 button { -webkit-user-select: none; user-select: none; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the ring follows the element's own corners; only square text links get a small radius */
+.link:focus-visible, a:not(.btn):not(.row):focus-visible { border-radius: 4px; }
 
 h1, h2, h3 { margin: 0; font-weight: 700; }
 
@@ -412,6 +419,7 @@ h1, h2, h3 { margin: 0; font-weight: 700; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); }
 .btn.ghost { background: none; padding: 0 8px; font-weight: 400; }
 .btn.wide { width: 100%; min-height: 50px; border-radius: 14px; }
+.card .btn.wide, .list .small-btn { border-radius: var(--r-inset); }   /* in a card's corner: concentric */
 .small-btn { min-height: 44px; padding: 0 16px; border-radius: 22px; font-size: 15px; }
 .small-btn svg { width: 15px; height: 15px; }
 
@@ -549,7 +557,7 @@ select { border-radius: 10px; }
   flex: none;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--r-inset);   /* in the corner of the surah list */
   background: var(--accent-soft);
   color: var(--accent);
   font: 600 15px/1 var(--font-rounded);
@@ -714,7 +722,7 @@ select { border-radius: 10px; }
   border-radius: var(--r-card);
 }
 .tajweed-key li { display: flex; align-items: center; gap: 10px; }
-.swatch { width: 12px; height: 12px; border-radius: 4px; background: var(--tj); flex: none; }
+.swatch { width: 12px; height: 12px; border-radius: 50%; background: var(--tj); flex: none; }   /* 12px can't reach the 9.5px concentric radius: a full curve is the closest */
 
 /* Hide text (self-test) */
 .hidden-text .ar, .test-mode .ayah-text:not(.revealed) {
@@ -819,7 +827,7 @@ select { border-radius: 10px; }
   margin: auto auto 0;
   padding: 0;
   border: 0;
-  border-radius: 14px 14px 0 0;
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
   background: var(--bg);
   color: var(--ink);
   box-shadow: var(--shadow);
@@ -829,7 +837,7 @@ select { border-radius: 10px; }
 @keyframes sheet-up { from { transform: translateY(100%); } }
 @keyframes fade-in { from { opacity: 0; } }
 @media (min-width: 700px) {
-  .sheet { margin: auto; border-radius: 14px; }
+  .sheet { margin: auto; border-radius: var(--r-sheet); }
   .sheet[open] { animation: fade-in 0.2s; }
 }
 .sheet form {
@@ -862,6 +870,7 @@ select { border-radius: 10px; }
   background: var(--card);
   border-radius: var(--r-card);
 }
+.fix-row .btn, .fix-live .btn { border-radius: var(--r-inset); }
 .fix-head { display: flex; justify-content: space-between; align-items: baseline; }
 .fix-head strong { font-weight: 600; }
 .fix-head .mono { color: var(--muted); }
@@ -1221,14 +1230,30 @@ body.has-mic { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom
 .meaning-section { display: block; margin-bottom: 2px; font-weight: 600; color: var(--ink); }
 
 .tafsir-sheet { overflow: auto; overscroll-behavior: contain; }
-.tafsir-sheet form { gap: 8px; }
+.tafsir-sheet form { gap: 8px; padding-top: 0; }
+/* the header (with the grabber) sits flush in the sheet's top corners, so it has the sheet's radius;
+   it stays there while the text scrolls under it */
+.tafsir-sheet .grabber { display: none; }
 .tafsir-sheet .sheet-head {
   position: sticky;
   top: 0;
   z-index: 1;
   margin: 0 -16px;
-  padding: 4px 16px;
+  padding: 21px 16px 4px;
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
   background: var(--bg);
+  box-shadow: 0 0.5px 0 var(--line);
+}
+.tafsir-sheet .sheet-head::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 36px;
+  height: 5px;
+  margin-left: -18px;
+  border-radius: 2.5px;
+  background: var(--faint);
 }
 .tafsir-body { font-size: 16px; line-height: 24px; }
 .tafsir-body p { margin: 0 0 12px; }
@@ -1264,6 +1289,7 @@ body.has-mic { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom
 .picker-sheet { height: calc(100% - 40px); overflow: hidden; }
 .picker-sheet form { display: flex; flex-direction: column; gap: 10px; height: 100%; padding-bottom: 0; }
 .picker-sheet .search { margin: 0; }
+.picker-sheet .grabber { align-self: center; flex: none; }
 .picker-results {
   flex: 1;
   min-height: 0;
@@ -1323,7 +1349,7 @@ body.has-mic { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom
   max-width: 240px;
   padding: 6px 12px;
   border: 0;
-  border-radius: 16px;
+  border-radius: var(--r-inset);   /* in the corner of the Reciter list: concentric with it */
   background: var(--fill);
   color: var(--ink);
   font-size: 15px;
