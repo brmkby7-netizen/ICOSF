@@ -31,6 +31,8 @@ const DEFAULTS = {
   keepAwake: true,
   favoriteReciters: [],
   rangeMode: 'ayat',
+  dailyPages: 1,
+  browseMode: 'surah',
   theme: 'auto',
   repeats: 3,
   linkRepeats: 2,
@@ -68,6 +70,16 @@ export function setPlan(surah, plan) {
   const plans = read('plans', {});
   plans[surah] = plan;
   return write('plans', plans);
+}
+
+// Days with practice, revision or a test: { "YYYY-MM-DD": { practice, revise, test } }
+export const getActivity = () => read('activity', {});
+export const saveActivity = (v) => write('activity', v);
+// Surahs opened lately, newest first
+export const getRecent = () => read('recent', []);
+export function addRecent(surah) {
+  const list = [surah, ...read('recent', []).filter((n) => n !== surah)].slice(0, 6);
+  write('recent', list);
 }
 
 // Test yourself: the last day each ayah was recited with no missed or wrong words { "surah:ayah": "YYYY-MM-DD" }

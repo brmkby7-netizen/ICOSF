@@ -115,3 +115,16 @@ export function nextToLearn(surah, memorized, max) {
   }
   return null;
 }
+
+// What's on a Mushaf page: [{ surah, from, to }] (a page can hold the end of one surah and the start of the next)
+export function partsOnPage(page) {
+  if (!data) return [];
+  const out = [];
+  for (const [surah, list] of Object.entries(data)) {
+    const i = list.indexOf(page);
+    if (i < 0) continue;
+    const j = list.lastIndexOf(page);
+    out.push({ surah: Number(surah), from: i + 1, to: j + 1 });
+  }
+  return out.sort((a, b) => a.surah - b.surah);
+}

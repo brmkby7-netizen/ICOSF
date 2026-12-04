@@ -421,7 +421,9 @@ h1, h2, h3 { margin: 0; font-weight: 700; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); }
 .btn.ghost { background: none; padding: 0 8px; font-weight: 400; }
 .btn.wide { width: 100%; min-height: 50px; border-radius: 14px; }
-.card.explain > .btn.wide:last-of-type { width: calc(100% + 2 * (16px - var(--corner-gap))); margin: 4px calc(var(--corner-gap) - 16px) calc(var(--corner-gap) - 16px); border-radius: var(--r-inset); }
+/* a full-width button at the bottom of a 16px-padded card sits in its corners: an even 6px gap, 6px radius */
+.card > .btn.inset-btn,
+.card.explain > .btn.wide:last-of-type { width: calc(100% + 2 * (16px - var(--corner-gap))); margin: 12px calc(var(--corner-gap) - 16px) calc(var(--corner-gap) - 16px); border-radius: var(--r-inset); }
 .small-btn { min-height: 44px; padding: 0 16px; border-radius: 22px; font-size: 15px; }
 .small-btn svg { width: 15px; height: 15px; }
 
@@ -439,7 +441,8 @@ h1, h2, h3 { margin: 0; font-weight: 700; }
   touch-action: manipulation;
 }
 /* the tap area reaches 44px tall (and a little wider) without moving anything */
-button.link::before {
+.list-footer a { position: relative; }
+button.link::before, .list-footer a::before {
   content: '';
   position: absolute;
   left: -6px;
@@ -1446,3 +1449,60 @@ body.has-mic { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom
 .disclose[aria-expanded="true"]::after { transform: rotate(90deg); }
 .rep-list .rep-row { --inset: 32px; }
 .rep-list .rep-row .row-label { padding-left: 16px; }
+
+/* ---------- home ---------- */
+
+.home-date { margin: 0 0 -2px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+.hero { margin-top: 4px; }
+.hero .eyebrow { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: 0.02em; }
+.hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.hero-names { min-width: 0; }
+.hero-title { margin: 0; font-size: 24px; line-height: 30px; font-weight: 700; }
+.hero-top .muted, .welcome > .muted { margin: 2px 0 0; font-size: 15px; line-height: 20px; }
+.hero-ar { flex: none; font-size: 30px; line-height: 1.4; color: var(--ink); }
+.hero-progress { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.hero-progress .bar { flex: 1; }
+.hero-progress .small { font-size: 13px; white-space: nowrap; }
+.welcome > .muted { margin: 6px 0 14px; }
+/* the start list sits flush in the card's bottom corners: same 6px gap, 6px radius */
+.welcome .start-list { margin: 0 calc(var(--corner-gap) - 16px) calc(var(--corner-gap) - 16px); border-radius: var(--r-inset); background: var(--card-2); }
+.row-ar { font-size: 22px; color: var(--muted); }
+
+.row-icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; color: var(--accent); }
+.row-icon svg { width: 24px; height: 24px; }
+.row-icon .ring { width: 26px; height: 26px; }
+.today-list .row-value { font-size: 15px; text-align: right; }
+.today-list .row-value.due { color: var(--danger); font-weight: 600; }
+.today-list .row, .browse-links .row { --inset: 56px; }
+.today-list .row-label { display: flex; flex-direction: column; }
+.row-sub { font-size: 13px; line-height: 18px; color: var(--muted); }
+/* the streak: label and count on the first line, the last seven days across the full width below */
+.streak-row { display: grid; grid-template-columns: 28px 1fr auto; column-gap: 12px; row-gap: 10px; align-items: center; cursor: default; padding-bottom: 14px; }
+.streak-row:active { background: none; }
+.streak-row .row-value { font-weight: 600; color: var(--ink); }
+.week { grid-column: 2 / 4; display: flex; justify-content: space-between; margin: 0; padding: 0; list-style: none; }
+.week li { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 22px; }
+.week i { width: 14px; height: 14px; border-radius: 50%; background: var(--fill-2); }
+.week li.on i { background: var(--accent); }
+.week li.today i { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); }
+.week span { font-size: 11px; line-height: 13px; color: var(--muted); }
+.stats-link { color: inherit; text-decoration: none; }
+.stats-link:active { opacity: 0.7; }
+
+/* ---------- browse ---------- */
+
+.browse-mode { margin-bottom: 14px; }
+.page-go { cursor: text; }
+.page-input {
+  width: 110px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--ink);
+  font: inherit;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  padding: 0 10px;
+}

@@ -9,6 +9,8 @@ import { ayahRef } from './recite/engine.js';
 import * as context from './context.js';
 import { searchReciters } from './search.js';
 import * as pages from './pages.js';
+import * as nav from './nav.js';
+import * as activity from './activity.js';
 import { $, esc, arNum, fmtDuration, maxContiguous, toast, icons } from './ui.js';
 
 const TOTAL_AYAT = 6236;
@@ -67,19 +69,27 @@ const progressBar = (p) => `<span class="bar" role="progressbar" aria-valuenow="
 
 // ---------- router ----------
 
+const PAGES = new Set(['', 'surahs', 'surah', 'test', 'mark', 'today', 'review', 'progress', 'settings']);
+
 async function route() {
   if (cleanup) { cleanup(); cleanup = null; }
+  nav.closeSheets();
   if (!player.session) hideBar();
   const [page, arg, arg2] = location.hash.replace(/^#\/?/, '').split('/');
-  const tab = page === 'progress' || page === 'settings' ? page : page === 'today' || page === 'review' ? 'today' : '';
-  for (const a of document.querySelectorAll('[data-nav]')) a.classList.toggle('active', a.dataset.nav === tab);
+  if (!PAGES.has(page)) { location.replace('#/'); return; }   // an unknown address: Home
+  for (const a of document.querySelectorAll('[data-nav]')) {
+    const on = a.dataset.nav === nav.activeTab();
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
   updateDueBadge();
   try {
     if (page === 'settings') settingsView();
+    else if (page === 'surahs') await browseView();
     else if (page === 'test') await testView(Number(arg), arg2);
     else if (page === 'today') await todayView();
     else if (page === 'review') await reviewView();
-    else if (page === 'surah') await surahView(Number(arg));
+    else if (page === 'surah') await surahView(Number(arg), arg2);
     else if (page === 'mark') await markView(Number(arg));
     else if (page === 'progress') await progressView();
     else await homeView();
@@ -90,54 +100,237 @@ async function route() {
   setupNav();
 }
 
-window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); });
+// Every change of address: work out the tab and stack, show the page, put it where it was left
+async function navigate() {
+  const { y } = nav.onChange(location.hash);
+  await route();
+  requestAnimationFrame(() => scrollTo(0, y));
+  view.focus({ preventScroll: true });   // screen readers start reading the new page
+}
+window.addEventListener('hashchange', navigate);
+
+// Tab bar: each tab returns to where you were in it; tapping the tab you're on goes back to its first
+// page, or to the top when you're already there
+document.querySelector('.tabbar').addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-nav]');
+  if (!a) return;
+  e.preventDefault();
+  const target = nav.tabTap(a.dataset.nav);
+  if (target == null) return;
+  if (target === (location.hash || '#/')) navigate();
+  else location.hash = target;
+});
 
 // ---------- home ----------
+// What to memorize and revise today, where you stand, and a way back into everything else
+// (patterns from Tarteel's planner, Quran.com's "Continue", and Apple's Fitness summary).
+
+const hijriDate = (d) => {
+  try { return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(d); } catch { return ''; }
+};
+
+// A progress ring (for the daily goal)
+const ring = (f, size = 30) => {
+  const r = (size - 5) / 2, c = 2 * Math.PI * r, p = Math.max(0, Math.min(1, f));
+  return `<svg class="ring" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true">
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--fill-2)" stroke-width="4"/>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round"
+      stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>
+  </svg>`;
+};
+
+const pagesLabel = (x) => (x === 0.5 ? '½ page' : `${x} ${x === 1 ? 'page' : 'pages'}`);
 
 async function homeView() {
   view.innerHTML = loading();
   await ensureChapters();
+  await pages.load().catch(() => {});
+  const now = new Date();
+  const hijri = hijriDate(now);
   const last = store.getLast();
   const lastCh = last && chapters[last.surah - 1];
-  const done = store.totalMemorized();
+  const due = revision.dueCount();
+  const goal = settings.dailyPages || 1;
+  const passed = pages.passedToday();
+  const st = activity.streak();
+  const week = activity.week();
+  const memorized = store.totalMemorized();
+  const pagesPassed = new Set(Object.keys(store.getPagesPassed()).map((k) => k.split(':')[1])).size;
+  const surahsDone = chapters.filter((c) => store.countMemorized(c.id) === c.verses_count).length;
+  const recent = store.getRecent().filter((n) => n !== last?.surah).slice(0, 4).map((n) => chapters[n - 1]).filter(Boolean);
+
+  // the next page to learn, in the surah you're memorizing
+  const next = lastCh ? pages.nextToLearn(last.surah, store.getMemorizedSet(last.surah), lastCh.verses_count) : null;
+  const lastPage = last ? pages.pageOf(last.surah, last.from) : null;
+  const memHere = lastCh ? store.countMemorized(last.surah) : 0;
+
+  const hero = lastCh ? `
+    <section class="card hero" aria-label="Continue memorizing">
+      <p class="eyebrow">Continue memorizing</p>
+      <div class="hero-top">
+        <div class="hero-names">
+          <h2 class="hero-title">${esc(lastCh.name_simple)}</h2>
+          <p class="muted">${last.from === last.to ? `Ayah ${last.from}` : `Ayat ${last.from}–${last.to}`}${lastPage ? ` · page ${lastPage}` : ''}</p>
+        </div>
+        <span class="ar hero-ar" lang="ar" dir="rtl">${esc(lastCh.name_arabic)}</span>
+      </div>
+      <div class="hero-progress">${progressBar(pct(memHere, lastCh.verses_count))}<span class="muted small">${memHere} of ${lastCh.verses_count} ayat memorized</span></div>
+      <a class="btn primary wide inset-btn" href="#/surah/${last.surah}">${icons.play}<span>Continue</span></a>
+    </section>` : `
+    <section class="card hero welcome" aria-label="Start memorizing">
+      <h2 class="hero-title">Start your hifz</h2>
+      <p class="muted">Choose a short passage. Hifz plays each ayah a few times, links it to the ones before, and keeps repeating until you move on. Good places to start:</p>
+      <div class="list start-list">
+        <a class="row chev" href="#/surah/1"><span class="row-label">Al-Fatihah <span class="muted small">· 7 ayat</span></span><span class="ar row-ar" lang="ar" dir="rtl">الفاتحة</span></a>
+        <a class="row chev" href="#/surah/78"><span class="row-label">Juz ʿAmma <span class="muted small">· from An-Naba</span></span><span class="ar row-ar" lang="ar" dir="rtl">النبإ</span></a>
+        <a class="row chev" href="#/surah/67"><span class="row-label">Al-Mulk <span class="muted small">· 30 ayat</span></span><span class="ar row-ar" lang="ar" dir="rtl">الملك</span></a>
+      </div>
+    </section>`;
+
+  const done = fmtPages(passed) || '0';
+  const streakValue = st.days ? `${st.days} ${st.days === 1 ? 'day' : 'days'}` : '—';
+  const streakHint = st.days ? (st.doneToday ? 'Done for today' : 'Practise today to keep it going') : 'Practise today to start one';
 
   view.innerHTML = `
-    <h1 class="large-title">Surahs</h1>
-    ${lastCh ? `
-      <a class="card continue" href="#/surah/${last.surah}">
-        <span class="continue-row">
-          <span class="eyebrow">Continue</span>
-          <strong>${esc(lastCh.name_simple)}</strong>
-          <span class="muted">Ayat ${last.from}–${last.to}</span>
-        </span>
-      </a>` : `
-      <section class="card intro">
-        <h1>Memorize ayah by ayah</h1>
-        <p class="muted">Pick a surah, choose a range, and Hifz builds it up for you: ayah 1, then 1–2, then 1–3, repeating each step until it sticks.</p>
-      </section>`}
-    ${revisionCard()}
-    ${done ? `<a href="#/progress" class="summary-link"><span>${done} of ${TOTAL_AYAT} ayat memorized</span>${progressBar(pct(done, TOTAL_AYAT))}</a>` : ''}
-    <div class="search">
-      <input type="search" id="q" placeholder="Search by name or number" aria-label="Search surahs" autocomplete="off">
-    </div>
-    <ol class="list surah-list" id="list">${chapters.map(surahRow).join('')}</ol>
-    <p class="empty-search muted" id="no-results" hidden>No surah matches that search.</p>`;
+    <p class="home-date">${esc(now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}${hijri ? ` · ${esc(hijri)}` : ''}</p>
+    <h1 class="large-title" data-title="Home">Assalamu alaikum</h1>
 
-  const norm = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '');
-  $('#q').addEventListener('input', (e) => {
-    const q = norm(e.target.value.trim());
-    let shown = 0;
-    for (const li of $('#list').children) {
-      li.hidden = !!q && !li.dataset.search.includes(q);
-      if (!li.hidden) shown++;
-    }
-    $('#no-results').hidden = shown > 0;
+    ${hero}
+
+    <h2 class="list-header">Today</h2>
+    <div class="list today-list">
+      <a class="row chev" href="#/today">
+        <span class="row-icon" aria-hidden="true">${icons.calendar}</span>
+        <span class="row-label">Revision</span>
+        <span class="row-value${due ? ' due' : ''}">${due ? `${due} ${due === 1 ? 'ayah' : 'ayat'} due` : 'All done'}</span>
+      </a>
+      <a class="row chev" href="${next ? `#/surah/${last.surah}/p${next.page}` : '#/surahs'}">
+        <span class="row-icon ring-icon" aria-hidden="true">${ring(passed / goal, 26)}</span>
+        <span class="row-label">Daily goal${next ? `<span class="row-sub">Next: page ${next.page}</span>` : ''}</span>
+        <span class="row-value">${done} of ${pagesLabel(goal)}</span>
+      </a>
+      <div class="row streak-row">
+        <span class="row-icon" aria-hidden="true">${icons.flame}</span>
+        <span class="row-label">Streak<span class="row-sub">${esc(streakHint)}</span></span>
+        <span class="row-value">${streakValue}</span>
+        <ol class="week" aria-label="The last seven days">
+          ${week.map((d) => `<li class="${d.active ? 'on' : ''}${d.isToday ? ' today' : ''}" title="${esc(d.name)}${d.active ? ': practised' : ''}"><i></i><span>${esc(d.letter)}</span></li>`).join('')}
+        </ol>
+      </div>
+    </div>
+    <p class="list-footer">A page counts when you recite all of it in Test yourself with no mistakes. Change the goal in <a href="#/settings">Settings</a>.</p>
+
+    <h2 class="list-header">Progress</h2>
+    <a class="stats stats-link" href="#/progress" aria-label="See your progress">
+      <span class="stat"><span class="stat-n">${memorized}</span><span class="muted small">ayat memorized</span></span>
+      <span class="stat"><span class="stat-n">${pagesPassed}</span><span class="muted small">of 604 pages passed</span></span>
+      <span class="stat"><span class="stat-n">${surahsDone}</span><span class="muted small">surahs complete</span></span>
+    </a>
+
+    ${recent.length ? `<h2 class="list-header">Recent</h2><ol class="list surah-list">${recent.map(surahRow).join('')}</ol>` : ''}
+
+    <h2 class="list-header">Browse</h2>
+    <div class="list browse-links">
+      <a class="row chev" href="#/surahs" data-browse="surah"><span class="row-icon" aria-hidden="true">${icons.book}</span><span class="row-label">All surahs</span><span class="row-value">114</span></a>
+      <a class="row chev" href="#/surahs" data-browse="juz"><span class="row-icon" aria-hidden="true">${icons.layers}</span><span class="row-label">By juz</span><span class="row-value">30</span></a>
+      <a class="row chev" href="#/surahs" data-browse="page"><span class="row-icon" aria-hidden="true">${icons.page}</span><span class="row-label">Go to a page</span><span class="row-value">1–604</span></a>
+    </div>`;
+
+  view.querySelector('.browse-links').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-browse]');
+    if (a) saveSettings({ browseMode: a.dataset.browse });
   });
+}
+
+// ---------- browse: surahs, juz, pages ----------
+
+async function browseView() {
+  view.innerHTML = loading();
+  await ensureChapters();
+  await pages.load().catch(() => {});
+  const mode = ['surah', 'juz', 'page'].includes(settings.browseMode) ? settings.browseMode : 'surah';
+  view.innerHTML = `
+    <h1 class="large-title">Surahs</h1>
+    <div class="seg-control browse-mode" role="radiogroup" aria-label="Browse by">
+      ${[['surah', 'Surah'], ['juz', 'Juz'], ['page', 'Page']].map(([m, l]) => `<button type="button" role="radio" data-mode="${m}" aria-checked="${m === mode}">${l}</button>`).join('')}
+    </div>
+    <div id="browse"></div>`;
+  view.querySelector('.browse-mode').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mode]');
+    if (!b || b.dataset.mode === settings.browseMode) return;
+    saveSettings({ browseMode: b.dataset.mode });
+    for (const x of view.querySelectorAll('.browse-mode [data-mode]')) x.setAttribute('aria-checked', String(x === b));
+    renderBrowse(b.dataset.mode);
+  });
+  await renderBrowse(mode);
+}
+
+async function renderBrowse(mode) {
+  const box = $('#browse');
+  if (mode === 'surah') {
+    box.innerHTML = `
+      <div class="search"><input type="search" id="q" placeholder="Name, number or Arabic" aria-label="Search surahs" autocomplete="off"></div>
+      <ol class="list surah-list" id="list">${chapters.map(surahRow).join('')}</ol>
+      <p class="empty-search muted" id="no-results" hidden>No surah matches that search.</p>`;
+    const norm = (t) => t.toLowerCase().replace(/[ً-ْٰـ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/[^a-z0-9 ء-ي]/g, '');
+    $('#q').addEventListener('input', (e) => {
+      const q = norm(e.target.value.trim());
+      let shown = 0;
+      for (const li of $('#list').children) {
+        li.hidden = !!q && !norm(li.dataset.search).includes(q);
+        if (!li.hidden) shown++;
+      }
+      $('#no-results').hidden = shown > 0;
+    });
+  } else if (mode === 'juz') {
+    box.innerHTML = loading('Loading the juz…');
+    let juzs;
+    try { juzs = await api.getJuzs(); } catch { juzs = null; }
+    if (!$('#browse')) return;
+    if (!juzs) { box.innerHTML = notice('The juz list needs an internet connection the first time.'); return; }
+    box.innerHTML = `<ol class="list surah-list juz-list">${juzs.map((j) => {
+      const parts = Object.entries(j.ranges).map(([sn, r]) => [Number(sn), r]).sort((a, b) => a[0] - b[0]);
+      const [s0, [a0]] = parts[0];
+      const [s1, [, a1]] = parts[parts.length - 1];
+      let m = 0;
+      for (const [sn, [f, t]] of parts) for (const a of store.getMemorizedSet(sn)) if (a >= f && a <= t) m++;
+      return `<li><a class="surah-row" href="#/surah/${s0}/a${a0}">
+        <span class="num">${j.juz}</span>
+        <span class="names"><strong>Juz ${j.juz}</strong><span class="muted small">${esc(surahName(s0))} ${a0} – ${esc(surahName(s1))} ${a1}</span>${m ? progressBar(pct(m, j.count)) : ''}</span>
+      </a></li>`;
+    }).join('')}</ol>`;
+  } else {
+    const last = store.getLast();
+    const lastCh = last && chapters[last.surah - 1];
+    const suggest = lastCh ? (pages.nextToLearn(last.surah, store.getMemorizedSet(last.surah), lastCh.verses_count)?.page || pages.pageOf(last.surah, last.from) || 1) : 1;
+    box.innerHTML = `
+      <div class="list">
+        <label class="row page-go"><span class="row-label">Page</span>
+          <input type="number" id="page-n" class="page-input" inputmode="numeric" min="1" max="604" value="${suggest}" aria-label="Page number, 1 to 604">
+        </label>
+      </div>
+      <p class="list-footer">Madinah Mushaf, 604 pages.</p>
+      <div id="page-parts"></div>`;
+    const show = () => {
+      const n = Math.round(Number($('#page-n').value));
+      const out = $('#page-parts');
+      if (!(n >= 1 && n <= 604)) { out.innerHTML = '<p class="empty-search muted">Choose a page from 1 to 604.</p>'; return; }
+      const parts = pages.partsOnPage(n);
+      out.innerHTML = parts.length ? `<h2 class="list-header">On page ${n}</h2><ol class="list surah-list">${parts.map((p) => `
+        <li><a class="surah-row" href="#/surah/${p.surah}/p${n}">
+          <span class="num">${p.surah}</span>
+          <span class="names"><strong>${esc(surahName(p.surah))}</strong><span class="muted small">${p.from === p.to ? `Ayah ${p.from}` : `Ayat ${p.from}–${p.to}`}</span></span>
+          <span class="ar surah-ar" lang="ar" dir="rtl">${esc(chapters[p.surah - 1].name_arabic)}</span>
+        </a></li>`).join('')}</ol>` : '<p class="empty-search muted">The page list isn’t available offline yet.</p>';
+    };
+    $('#page-n').addEventListener('input', show);
+    show();
+  }
 }
 
 function surahRow(c) {
   const done = store.countMemorized(c.id);
-  const search = `${c.id} ${c.name_simple} ${c.translated_name.name}`.toLowerCase().replace(/[^a-z0-9 ]/g, '');
+  const search = `${c.id} ${c.name_simple} ${c.translated_name.name} ${c.name_arabic}`;
   return `<li data-search="${esc(search)}">
     <a href="#/surah/${c.id}" class="surah-row">
       <span class="num">${c.id}</span>
@@ -153,15 +346,19 @@ function surahRow(c) {
 
 // ---------- surah ----------
 
-async function surahView(n) {
-  if (!(n >= 1 && n <= 114)) { location.hash = '#/'; return; }
+async function surahView(n, at) {
+  if (!(n >= 1 && n <= 114)) { location.replace('#/surahs'); return; }
   view.innerHTML = loading();
   await ensureChapters();
   const chapter = chapters[n - 1];
   const [verses] = await Promise.all([api.getVerses(n), api.getReciters(), pages.load().catch(() => {})]);
   if (!settings.reciter || api.reciter(settings.reciter).id !== settings.reciter) saveSettings({ reciter: 'abkar' });
   if (player.session && player.session.meta.surah !== n) player.stop();
-  current = { num: n, chapter, verses, timings: null, audioUrl: null };
+  current = { num: n, chapter, verses, timings: null, audioUrl: null, initial: null };
+  const m = /^([ap])(\d+)$/.exec(at || '');
+  if (m && m[1] === 'a') { const a = Math.min(Number(m[2]), verses.length); current.initial = { from: a, to: Math.min(a + 4, verses.length) }; }
+  if (m && m[1] === 'p') { const part = pages.partOf(n, Number(m[2])); if (part) current.initial = { from: part.from, to: part.to }; }
+  store.addRecent(n);
   renderSurah();
   const offTime = player.onTime(highlight);
   cleanup = () => { offTime(); lastHighlighted = null; };
@@ -178,7 +375,7 @@ function renderSurah() {
   ctxKey = '';
   movedTo = 0;
   const mem = store.getMemorizedSet(num);
-  const plan = store.getPlan(num);
+  const plan = current.initial || store.getPlan(num);
   const from = plan ? plan.from : 1;
   const to = plan ? plan.to : Math.min(verses.length, 5);
 
@@ -665,7 +862,7 @@ function openReciterPicker(onPick) {
   onReciterPick = onPick;
   $('#reciter-q').value = '';
   renderReciters('');
-  reciterDlg.showModal();
+  nav.openSheet(reciterDlg);
   $('#reciter-results').scrollTop = 0;
   reciterDlg.querySelector('.pick-row[aria-selected="true"]')?.scrollIntoView({ block: 'center' });
 }
@@ -907,7 +1104,7 @@ function openTafsir(which, sectionIndex = -1) {
         ${blocksHtml(s.blocks)}
       </section>`).join('');
   }
-  tafsirDlg.showModal();
+  nav.openSheet(tafsirDlg);
   const target = sectionIndex >= 0 && $(`#tf-${sectionIndex}`);
   if (target) target.scrollIntoView({ block: 'start' });
   else tafsirDlg.scrollTop = 0;
@@ -1070,6 +1267,7 @@ async function playFull() {
 }
 
 async function startSession(opts) {
+  if (opts.range) activity.mark('practice');
   const r = api.reciter(settings.reciter);
   const src = await api.resolveAudio(current.audioUrl);
   player.start({
@@ -1146,7 +1344,7 @@ let testSession = null;
 
 // #/test/N tests the practice range; #/test/N/10-17 tests ayat 10–17 (e.g. "Test page 23")
 async function testView(n, rangeArg) {
-  if (!(n >= 1 && n <= 114)) { location.hash = '#/'; return; }
+  if (!(n >= 1 && n <= 114)) { location.replace('#/surahs'); return; }
   view.innerHTML = loading();
   await ensureChapters();
   if (player.session) player.stop();
@@ -1285,6 +1483,7 @@ async function testView(n, rangeArg) {
     status('Tap the microphone to try again');
     // Mushaf pages: a page counts when all of it was recited here with no missed or wrong words
     let pageNotes = '';
+    if (all.length) activity.mark('test');
     if (all.length) {
       const reached = results.map((ws, i) => ({ n: range[i].n, ws })).filter((x) => x.ws.some((w) => w.verdict !== 'pending'));
       const pg = pages.recordTest(n, reached.map((x) => ({ n: x.n, clean: x.ws.every((w) => w.verdict === 'ok' || w.verdict === 'tajweed') })));
@@ -1411,7 +1610,7 @@ async function openTimingFix(n) {
   const src = await api.resolveAudio(current.audioUrl);
   if (fixAudio.dataset.key !== current.audioUrl) { fixAudio.src = src; fixAudio.dataset.key = current.audioUrl; }
   renderFix();
-  fixDlg.showModal();
+  nav.openSheet(fixDlg);
 }
 
 fixDlg.addEventListener('close', stopClip);
@@ -1485,7 +1684,7 @@ async function applyFixes() {
 // ---------- marking ----------
 
 async function markView(n) {
-  if (!(n >= 1 && n <= 114)) { location.hash = '#/'; return; }
+  if (!(n >= 1 && n <= 114)) { location.replace('#/surahs'); return; }
   view.innerHTML = loading();
   await ensureChapters();
   const chapter = chapters[n - 1];
@@ -1553,7 +1752,7 @@ async function todayView() {
 
   if (!plan.total) {
     view.innerHTML = `
-      <h1 class="page-title">Today</h1>
+      <h1 class="page-title">Revision</h1>
       <div class="card explain">
         <p><strong>Nothing to revise yet.</strong></p>
         <p class="muted">Ayat join your revision automatically:</p>
@@ -1561,7 +1760,7 @@ async function todayView() {
           <li>when you press <strong>Move on</strong>, the ayah that leaves the range comes back later today, tomorrow morning, then after 2, 3 and 7 days, then less and less often;</li>
           <li>when you tick ✓ an ayah you already know, it joins your regular rotation.</li>
         </ul>
-        <a class="btn" href="#/">Choose a surah</a>
+        <a class="btn" href="#/surahs">Choose a surah</a>
       </div>`;
     return;
   }
@@ -1580,7 +1779,7 @@ async function todayView() {
     ? `<h2 class="list-header">${title}</h2><ol class="list passages">${list.map((p, i) => row(p, i + offset)).join('')}</ol>` : '';
 
   view.innerHTML = `
-    <h1 class="page-title">Today</h1>
+    <h1 class="page-title">Revision</h1>
     ${plan.today.length ? `
       <p class="muted subtitle">${plan.shownAyat} ayat in ${plan.today.length} ${plan.today.length === 1 ? 'passage' : 'passages'}${plan.doneToday ? ` · ${plan.doneToday} done today` : ''}</p>
       <button class="btn primary wide" id="start-review" type="button">${icons.play}<span>Start revision</span></button>
@@ -1713,6 +1912,7 @@ async function reviewView() {
     const grades = {};
     for (let a = p.from; a <= p.to; a++) grades[a] = slipped.has(a) ? 'again' : g;
     revision.grade(p.surah, grades, { maxGap });
+    activity.mark('revise');
     if (player.session?.meta?.review) player.stop();
     q.revised += p.to - p.from + 1;
     q.again += Object.values(grades).filter((x) => x === 'again').length;
@@ -1756,7 +1956,7 @@ function reviewSummary() {
       <p class="muted">${q.revised} ${q.revised === 1 ? 'ayah' : 'ayat'} revised${q.again ? `, ${q.again} to look at again tomorrow` : ''}.</p>
       ${plan.today.length ? `<p class="muted">${plan.shownAyat} more ayat are due today.</p><a class="btn primary" href="#/today">Continue</a>` : `
         ${plan.nextDue ? `<p class="muted">Next revision: ${fmtWhen(plan.nextDue)}.</p>` : ''}
-        <a class="btn" href="#/">Back to surahs</a>`}
+        <a class="btn" href="#/">Back to Home</a>`}
     </div>`;
 }
 
@@ -1815,7 +2015,7 @@ async function progressView() {
     <h2 class="list-header">By surah</h2>
     ${inProgress.length
       ? `<ol class="list surah-list">${inProgress.map(surahRow).join('')}</ol>`
-      : `<div class="empty"><p class="muted">Nothing marked yet. Open a surah and tap ✓ next to each ayah you’ve memorized.</p><a class="btn" href="#/">Browse surahs</a></div>`}`;
+      : `<div class="empty"><p class="muted">Nothing marked yet. Open a surah and tap ✓ next to each ayah you’ve memorized.</p><a class="btn" href="#/surahs">Browse surahs</a></div>`}`;
 }
 
 // ---------- keep the screen on while practising ----------
@@ -1913,7 +2113,7 @@ bar.addEventListener('click', (e) => {
 
 // ---------- settings ----------
 
-const APP_VERSION = '2026.11.30-3';
+const APP_VERSION = '2026.12.04-1';
 
 const selectRow = (name, label, options, value) => `
   <label class="row">
@@ -1946,6 +2146,12 @@ function settingsView() {
         ${switchRow('keepAwake', 'Keep screen on', settings.keepAwake)}
       </div>
       <p class="list-footer">“Keep screen on” stops the phone from going to sleep while a session is playing or Test yourself is listening. If you lock the phone, the recitation keeps playing, but Test yourself can’t listen with the screen off.</p>
+
+      <h2 class="list-header">Goal</h2>
+      <div class="list">
+        ${selectRow('dailyPages', 'Daily goal', [[0.5, '½ page'], [1, '1 page'], [2, '2 pages'], [3, '3 pages']], settings.dailyPages)}
+      </div>
+      <p class="list-footer">Shown on Home. A page counts when you recite all of it in Test yourself with no mistakes.</p>
 
       <h2 class="list-header">Revision</h2>
       <div class="list">
@@ -1996,6 +2202,7 @@ function settingsView() {
       tajweed: form.tajweed.checked,
       autoscroll: form.autoscroll.checked,
       keepAwake: form.keepAwake.checked,
+      dailyPages: Number(form.dailyPages.value),
       speed: Number(form.speed.value),
       reviewCap: Number(form.reviewCap.value),
       maxGap: Number(form.maxGap.value),
@@ -2042,10 +2249,22 @@ const titleObserver = new IntersectionObserver(([entry]) => {
 function setupNav() {
   const left = $('#nav-left');
   left.innerHTML = '';
-  const back = view.querySelector('a.back');
-  if (back) left.append(back);
+  view.querySelector('a.back')?.remove();
+  // Back: to the page below in this tab, labelled with its title
+  const info = nav.backInfo();
+  if (info) {
+    const a = document.createElement('a');
+    a.className = 'back';
+    a.href = info.hash;
+    a.innerHTML = `${icons.back}<span>${esc(info.label)}</span>`;
+    a.addEventListener('click', (e) => { e.preventDefault(); nav.back(); });
+    left.append(a);
+  }
   const title = view.querySelector('.large-title, .page-title, .surah-head h1');
-  $('#nav-title').textContent = title ? title.textContent.trim() : '';
+  const text = title ? (title.dataset.title || title.textContent.trim()) : '';
+  $('#nav-title').textContent = text;
+  nav.setTitle(text);
+  document.title = text ? `${text} · Hifz` : 'Hifz · Quran Memorization';
   titleObserver.disconnect();
   navbar.classList.remove('collapsed');
   if (title) titleObserver.observe(title);
@@ -2071,4 +2290,5 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   });
 }
 
+nav.init(location.hash);
 route();

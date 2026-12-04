@@ -4,6 +4,12 @@ A small installable web app (PWA) for memorizing the Quran ayah by ayah. You can
 
 ## Features
 
+- **Home**: what to do today and where you stand, on one screen.
+  - **Continue memorizing**: the surah and range you were on (with its Mushaf page and how much of the surah you've memorized) and one button to carry on. On a first visit: a short explanation and three good places to start.
+  - **Today**: revision due, your **daily goal** (pages passed in Test yourself today, with a ring, and the next page to learn), and your **streak** (days in a row with practice, revision or a test) with the last seven days.
+  - **Progress** (ayat memorized, pages passed, surahs complete), **Recent** surahs, and **Browse** shortcuts. The date is shown in both the Gregorian and Hijri calendars.
+- **Browse** (Surahs tab): by **surah** (search by name, number or Arabic), by **juz** (opens at the juz's first ayah), or **go to a page** of the 604-page Mushaf (shows what's on it; opens with that page as the range).
+- **Navigation**, iOS style: five tabs (Home, Surahs, Revise, Progress, Settings). Each tab keeps its place, so switching away and back returns you where you were; Back goes back (to where you came from, named after it) and the list is where you left it; tapping the tab you're on returns to its first page, then to the top; the phone's Back gesture closes an open sheet first; every page has its own title; an unknown address goes Home. Pages can be linked directly (e.g. `#/surah/78/p583`, `#/surah/2/a142`).
 - **Range practice**: choose a range (say ayat 1–5), how many times each ayah repeats, and how many times to read the linked ayat together. With each ayah ×3 and linking ×2:
   1. Ayah 1 ×3
   2. Ayah 2 ×3, then 1–2 together ×2
@@ -78,6 +84,8 @@ js/revision.js        revision scheduler (spaced repetition) and today's plan
 js/context.js         classical tafsir for a range: flow, story, brief, full text; Mushaf pages
 js/search.js          reciter search (English and Arabic, spelling-tolerant)
 js/pages.js           Mushaf pages: ayat per page, pages passed in tests, today's page
+js/nav.js             navigation: a stack per tab, Back, scroll positions, sheets that close on Back
+js/activity.js        days practised (streak, last seven days)
 js/recite/            recitation check: engine (rules), mel (spectrogram), worker (model), mic, session, client
 models/tajweed-v2/    speech model (Apache-2.0, see NOTICE.md)
 vendor/onnxruntime-web/  ONNX Runtime Web 1.30 (MIT)
