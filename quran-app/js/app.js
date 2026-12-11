@@ -228,9 +228,9 @@ async function homeView() {
     const more = plan.today.length - 1;
     cards.push(sessionCard({
       kind: 'revise', eyebrow: 'Revise', title: `${due} ${due === 1 ? 'ayah' : 'ayat'} due`,
-      sub: first ? `${surahName(first.surah)} ${span(first.from, first.to)}${more > 0 ? ` and ${more} more` : ''}` : 'From your revision',
+      sub: first ? `${surahName(first.surah)} ${span(first.from, first.to)}${more > 0 ? ` and ${more} more` : ''}` : 'Due today',
       meta: plan.doneToday ? `${plan.doneToday} done today` : 'Spaced repetition',
-      href: '#/revise', play: '#/revise/start', playLabel: 'Start revision', icon: icons.calendar,
+      href: '#/revise', play: '#/revise/start', playLabel: 'Start revising', icon: icons.calendar,
       progress: plan.doneToday / Math.max(1, plan.doneToday + due),
     }));
   }
@@ -468,7 +468,7 @@ async function browseView() {
   await pages.load().catch(() => {});
   const mode = ['surah', 'juz', 'page'].includes(settings.browseMode) ? settings.browseMode : 'surah';
   view.innerHTML = `
-    <h1 class="large-title">Surahs</h1>
+    <h1 class="large-title">Memorize</h1>
     <div class="seg-control browse-mode" role="radiogroup" aria-label="Browse by">
       ${[['surah', 'Surah'], ['juz', 'Juz'], ['page', 'Page']].map(([m, l]) => `<button type="button" role="radio" data-mode="${m}" aria-checked="${m === mode}">${l}</button>`).join('')}
     </div>
@@ -600,7 +600,7 @@ function renderSurah() {
   const to = plan ? plan.to : Math.min(verses.length, 5);
 
   view.innerHTML = `
-    <a href="#/" class="back">${icons.back}<span>Surahs</span></a>
+    <a href="#/surahs" class="back">${icons.back}<span>Memorize</span></a>
     <div class="surah-split">
     <div class="surah-side">
     <header class="surah-head">
@@ -788,11 +788,11 @@ function renderSurah() {
     const added = revision.addKnown(num, all, { spread: true });
     refreshMemorized();
     updateDueBadge();
-    toast(`${chapter.name_simple} marked as memorized${added ? ' and added to your revision' : ''}. Masha’Allah!`);
+    toast(`${chapter.name_simple} marked as memorized${added ? ' and added to Revise' : ''}. Masha’Allah!`);
   });
   $('#clear-all').addEventListener('click', () => {
     if (!store.countMemorized(num)) return;
-    if (!confirm(`Clear memorized marks for ${chapter.name_simple}? These ayat will also leave your revision.`)) return;
+    if (!confirm(`Clear memorized marks for ${chapter.name_simple}? These ayat will also leave Revise.`)) return;
     revision.remove(num, [...store.getMemorizedSet(num)]);
     store.setMemorized(num, new Set());
     updateDueBadge();
@@ -1056,7 +1056,7 @@ function updatePlan() {
   $('#next-page').hidden = !np;
   if (np) {
     $('#next-page-label').textContent = np.rest ? `rest of page ${np.page}` : `page ${np.page}`;
-    const what = `${np.rest ? `Rest of page ${np.page}` : `Next page: page ${np.page}`}, ayat ${span(np.from, np.to)}. Ayat ${span(r.from, r.to)} go to your revision.`;
+    const what = `${np.rest ? `Rest of page ${np.page}` : `Next page: page ${np.page}`}, ayat ${span(np.from, np.to)}. Ayat ${span(r.from, r.to)} go to Revise.`;
     $('#next-page').setAttribute('aria-label', what);
     $('#next-page').title = what;
   }
@@ -1071,12 +1071,12 @@ function updatePlan() {
   const pending = [];
   for (let a = r.from; a <= r.to; a++) if (!revision.has(current.num, a)) pending.push(a);
   end.innerHTML = atEnd
-    ? `You’ve reached the end of the surah.${pending.length ? ` <button class="link" id="finish-surah" type="button">Add ayat ${span(pending[0], pending.at(-1))} to revision</button>` : ''}`
+    ? `You’ve reached the end of the surah.${pending.length ? ` <button class="link" id="finish-surah" type="button">Add ayat ${span(pending[0], pending.at(-1))} to Revise</button>` : ''}`
     : esc(`Mark the timings for ayah ${max + 1} onwards to move on further.`);
   $('#finish-surah')?.addEventListener('click', () => {
     revision.addNew(current.num, pending);
     updateDueBadge();
-    toast(`Ayat ${span(pending[0], pending.at(-1))} added to your revision.`);
+    toast(`Ayat ${span(pending[0], pending.at(-1))} added to Revise.`);
     updatePlan();
   });
 }
@@ -1102,7 +1102,7 @@ async function moveOn() {
   $('#to').value = String(next.to);
   if (revision.addNew(current.num, [r.from])) {
     updateDueBadge();
-    toast(`Ayah ${r.from} moved to your revision. It comes back later today.`);
+    toast(`Ayah ${r.from} moved to Revise. It comes back later today.`);
   }
   rememberRange(next);
   movedTo = next.to;
@@ -1501,7 +1501,7 @@ async function moveOnPage() {
   for (let a = r.from; a <= r.to; a++) left.push(a);
   if (revision.addNew(current.num, left)) {
     updateDueBadge();
-    toast(`Ayat ${span(r.from, r.to)} moved to your revision. On to page ${np.page}.`);
+    toast(`Ayat ${span(r.from, r.to)} moved to Revise. On to page ${np.page}.`);
   }
   const next = { ...r, from: np.from, to: np.to };
   $('#from').value = String(next.from);
@@ -1770,7 +1770,7 @@ async function testView(n, rangeArg) {
       revision.grade(n, Object.fromEntries(weak.map((a) => [a, 'again'])), { maxGap: settings.maxGap });
       updateDueBadge();
       e.target.disabled = true;
-      e.target.textContent = 'Added to your revision';
+      e.target.textContent = 'Added to Revise';
     });
     testSession = null;
     updateWakeLock();
@@ -1993,18 +1993,10 @@ function fmtWhen(t) {
   return d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
 }
 
-function revisionCard() {
-  const due = revision.dueCount();
-  if (!due) return '';
-  return `<a class="card revision-card" href="#/revise">
-    <span class="continue-row"><span class="eyebrow">Today’s revision</span><strong>${due} ${due === 1 ? 'ayah' : 'ayat'} due</strong></span>
-  </a>`;
-}
-
 function passageLabel(p) {
   if (p.stale && p.items.some((x) => x.r)) return `Not revised for ${p.staleDays} days`;
   if (p.weak) return 'Weak spot';
-  return p.old ? 'Old revision' : 'Recent';
+  return p.old ? 'Long-term' : 'Recent';
 }
 
 async function todayView() {
@@ -2014,10 +2006,10 @@ async function todayView() {
 
   if (!plan.total) {
     view.innerHTML = `
-      <h1 class="page-title">Revision</h1>
+      <h1 class="page-title">Revise</h1>
       <div class="card explain">
         <p><strong>Nothing to revise yet.</strong></p>
-        <p class="muted">Ayat join your revision automatically:</p>
+        <p class="muted">Ayat join Revise automatically:</p>
         <ul class="muted">
           <li>when you press <strong>Move on</strong>, the ayah that leaves the range comes back later today, tomorrow morning, then after 2, 3 and 7 days, then less and less often;</li>
           <li>when you tick ✓ an ayah you already know, it joins your regular rotation.</li>
@@ -2041,17 +2033,17 @@ async function todayView() {
     ? `<h2 class="list-header">${title}</h2><ol class="list passages">${list.map((p, i) => row(p, i + offset)).join('')}</ol>` : '';
 
   view.innerHTML = `
-    <h1 class="page-title">Revision</h1>
+    <h1 class="page-title">Revise</h1>
     ${plan.today.length ? `
       <p class="muted subtitle">${plan.shownAyat} ayat in ${plan.today.length} ${plan.today.length === 1 ? 'passage' : 'passages'}${plan.doneToday ? ` · ${plan.doneToday} done today` : ''}</p>
-      <button class="btn primary wide" id="start-review" type="button">${icons.play}<span>Start revision</span></button>
-      ${plan.behind ? `<div class="notice small"><p>You’re behind on revision (${plan.dueAyat} ayat due, daily limit ${settings.reviewCap}). The rest will wait for the next days. Consider revising before learning new ayat until you catch up.</p></div>` : ''}
-      ${section('Old revision', old, 0)}
+      <button class="btn primary wide" id="start-review" type="button">${icons.play}<span>Start revising</span></button>
+      ${plan.behind ? `<div class="notice small"><p>You’re behind on revising (${plan.dueAyat} ayat due, daily limit ${settings.reviewCap}). The rest will wait for the next days. Consider revising before learning new ayat until you catch up.</p></div>` : ''}
+      ${section('Long-term', old, 0)}
       ${section('Recent', recent, old.length)}` : `
       <div class="card explain">
         <p><strong>${plan.doneToday ? `Done for today. ${plan.doneToday} ayat revised. Masha’Allah!` : 'All caught up.'}</strong></p>
         ${plan.waiting ? `<p class="muted">You’ve reached today’s limit of ${settings.reviewCap} ayat. ${plan.waiting} more will come tomorrow. You can raise the limit in Settings.</p>` : ''}
-        ${plan.nextDue ? `<p class="muted">Next revision: ${fmtWhen(plan.nextDue)}.</p>` : ''}
+        ${plan.nextDue ? `<p class="muted">Next due: ${fmtWhen(plan.nextDue)}.</p>` : ''}
       </div>`}
     ${plan.laterToday && plan.today.length ? `<p class="muted small">${plan.laterToday} more ${plan.laterToday === 1 ? 'ayah comes' : 'ayat come'} back later today.</p>` : ''}`;
 
@@ -2221,11 +2213,11 @@ function reviewSummary() {
   const plan = revision.todayPlan({ cap: settings.reviewCap });
   view.innerHTML = `
     <div class="empty">
-      <h1 class="page-title">Revision done. Masha’Allah!</h1>
+      <h1 class="page-title">All revised. Masha’Allah!</h1>
       <p class="muted">${q.revised} ${q.revised === 1 ? 'ayah' : 'ayat'} revised${q.again ? `, ${q.again} to look at again tomorrow` : ''}.</p>
       ${plan.today.length ? `<p class="muted">${plan.shownAyat} more ayat are due today.</p><a class="btn primary" href="#/revise">Continue</a>` : `
-        ${plan.nextDue ? `<p class="muted">Next revision: ${fmtWhen(plan.nextDue)}.</p>` : ''}
-        <a class="btn" href="#/">Back to Home</a>`}
+        ${plan.nextDue ? `<p class="muted">Next due: ${fmtWhen(plan.nextDue)}.</p>` : ''}
+        <a class="btn" href="#/">Back to Today</a>`}
     </div>`;
 }
 
@@ -2234,9 +2226,9 @@ function revisionStats() {
   if (!st.total) return '';
   const weak = revision.toPassages(st.weak).slice(0, 8);
   return `
-    <h2 class="list-header">Revision</h2>
+    <h2 class="list-header">Revise</h2>
     <section class="stats">
-      <div class="stat"><span class="stat-n">${st.total}</span><span class="muted small">ayat in revision</span></div>
+      <div class="stat"><span class="stat-n">${st.total}</span><span class="muted small">ayat in Revise</span></div>
       <div class="stat"><span class="stat-n">${st.due}</span><span class="muted small">due now</span></div>
       <div class="stat"><span class="stat-n">${st.weak.length}</span><span class="muted small">weak ayat</span></div>
     </section>
@@ -2284,7 +2276,7 @@ async function progressView() {
     <h2 class="list-header">By surah</h2>
     ${inProgress.length
       ? `<ol class="list surah-list">${inProgress.map(surahRow).join('')}</ol>`
-      : `<div class="empty"><p class="muted">Nothing marked yet. Open a surah and tap ✓ next to each ayah you’ve memorized.</p><a class="btn" href="#/surahs">Browse surahs</a></div>`}`;
+      : `<div class="empty"><p class="muted">Nothing marked yet. Open a surah and tap ✓ next to each ayah you’ve memorized.</p><a class="btn" href="#/surahs">Start memorizing</a></div>`}`;
 }
 
 // ---------- keep the screen on while practising ----------
@@ -2382,7 +2374,7 @@ bar.addEventListener('click', (e) => {
 
 // ---------- settings ----------
 
-const APP_VERSION = '2026.12.11-2';
+const APP_VERSION = '2026.12.11-3';
 
 const selectRow = (name, label, options, value) => `
   <label class="row">
@@ -2420,14 +2412,14 @@ function settingsView() {
       <div class="list">
         ${selectRow('dailyPages', 'Daily goal', [[0.5, '½ page'], [1, '1 page'], [2, '2 pages'], [3, '3 pages']], settings.dailyPages)}
       </div>
-      <p class="list-footer">Shown on Home. A page counts when you recite all of it in Test yourself with no mistakes.</p>
+      <p class="list-footer">Shown on Today. A page counts when you recite all of it in Test yourself with no mistakes.</p>
 
-      <h2 class="list-header">Revision</h2>
+      <h2 class="list-header">Revise</h2>
       <div class="list">
         ${selectRow('reviewCap', 'Daily limit', [20, 30, 50, 80, 120, 200].map((v) => [v, `${v} ayat`]), settings.reviewCap)}
         ${selectRow('maxGap', 'Longest gap', [7, 14, 21, 30, 45].map((v) => [v, `${v} days`]), settings.maxGap)}
       </div>
-      <p class="list-footer">Every ayah in your revision comes back at least once within the longest gap.</p>
+      <p class="list-footer">Every ayah in Revise comes back at least once within the longest gap.</p>
 
       <h2 class="list-header">Recitation check</h2>
       <div class="list">
@@ -2441,7 +2433,7 @@ function settingsView() {
         <button type="button" class="row row-action" id="export">Export backup</button>
         <label class="row row-action">Import backup<input type="file" id="import" accept="application/json" hidden></label>
       </div>
-      <p class="list-footer">Your progress, revision and timings are saved only on this device. Export a backup to keep them safe or move them to another device.</p>
+      <p class="list-footer">Your progress, what’s due in Revise, and your timings are saved only on this device. Export a backup to keep them safe or move them to another device.</p>
 
       <h2 class="list-header">About</h2>
       <div class="list">

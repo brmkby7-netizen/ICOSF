@@ -360,7 +360,7 @@ h1, h2, h3 { margin: 0; font-weight: 700; }
 .row-select:focus-visible { outline-offset: 4px; }
 
 /* Chevron for navigation rows */
-.chev::after, .surah-row::after, .continue::after, .revision-card::after {
+.chev::after, .surah-row::after {
   content: '';
   flex: none;
   width: 8px;
@@ -427,7 +427,6 @@ h1, h2, h3 { margin: 0; font-weight: 700; }
 .btn.ghost { background: none; padding: 0 8px; font-weight: 400; }
 .btn.wide { width: 100%; min-height: 50px; border-radius: 14px; }
 /* a full-width button at the bottom of a 16px-padded card sits in its corners: an even 6px gap, 6px radius */
-.card > .btn.inset-btn,
 .card.explain > .btn.wide:last-of-type { width: calc(100% + 2 * (16px - var(--corner-gap))); margin: 12px calc(var(--corner-gap) - 16px) calc(var(--corner-gap) - 16px); border-radius: var(--r-inset); }
 .small-btn { min-height: 44px; padding: 0 16px; border-radius: 22px; font-size: 15px; }
 .small-btn svg { width: 15px; height: 15px; }
@@ -503,42 +502,6 @@ select { border-radius: 10px; }
   border-radius: var(--r-card);
   padding: 16px;
 }
-
-.intro { margin-bottom: 16px; }
-.intro h1 { font-size: 22px; line-height: 28px; margin-bottom: 6px; }
-.intro p { margin: 0; font-size: 15px; line-height: 20px; }
-
-.continue, .revision-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-  color: var(--ink);
-}
-.continue:active, .revision-card:active { background: var(--card-2); }
-.continue-row { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
-.continue strong, .revision-card strong { font-size: 17px; font-weight: 600; }
-.continue .muted { font-size: 15px; }
-.eyebrow {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-  color: var(--accent);
-  margin-bottom: 2px;
-}
-.revision-card .eyebrow { color: var(--danger); }
-
-.summary-link {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0 4px 16px;
-  color: var(--muted);
-  font-size: 15px;
-}
-.summary-link .bar { flex: 1; max-width: 160px; }
 
 .bar {
   display: block;
