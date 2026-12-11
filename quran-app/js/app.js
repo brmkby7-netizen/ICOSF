@@ -69,9 +69,21 @@ const progressBar = (p) => `<span class="bar" role="progressbar" aria-valuenow="
 
 // ---------- router ----------
 
-const PAGES = new Set(['', 'surahs', 'surah', 'test', 'mark', 'today', 'review', 'progress', 'settings']);
+const PAGES = new Set(['', 'surahs', 'surah', 'read', 'test', 'mark', 'today', 'review', 'progress', 'settings']);
 
+// One page at a time: if the address changes while a page is still loading, the newer address is shown
+// once it finishes (otherwise a slow page could finish last and cover the one you asked for).
+let routing = null;
+let routeAgain = false;
 async function route() {
+  if (routing) { routeAgain = true; return routing; }
+  routing = (async () => {
+    do { routeAgain = false; await routeOnce(); } while (routeAgain);
+  })();
+  try { await routing; } finally { routing = null; }
+}
+
+async function routeOnce() {
   if (cleanup) { cleanup(); cleanup = null; }
   nav.closeSheets();
   if (!player.session) hideBar();
@@ -87,7 +99,11 @@ async function route() {
     if (page === 'settings') settingsView();
     else if (page === 'surahs') await browseView();
     else if (page === 'test') await testView(Number(arg), arg2);
-    else if (page === 'today') await todayView();
+    else if (page === 'read') await readerView(arg);
+    else if (page === 'today') {
+      // #/today/start (the Revise card's play button): straight into today's revision
+      if (arg === 'start' && startTodayReview()) { nav.replaceTop('#/review'); await reviewView(); } else await todayView();
+    }
     else if (page === 'review') await reviewView();
     else if (page === 'surah') await surahView(Number(arg), arg2);
     else if (page === 'mark') await markView(Number(arg));
@@ -115,31 +131,64 @@ document.querySelector('.tabbar').addEventListener('click', (e) => {
   const a = e.target.closest('a[data-nav]');
   if (!a) return;
   e.preventDefault();
-  const target = nav.tabTap(a.dataset.nav);
-  if (target == null) return;
-  if (target === (location.hash || '#/')) navigate();
-  else location.hash = target;
+  nav.settled().then(() => {
+    const target = nav.tabTap(a.dataset.nav);
+    if (target == null) return;
+    if (target === (location.hash || '#/')) navigate();
+    else location.hash = target;
+  });
 });
 
 // ---------- home ----------
-// What to memorize and revise today, where you stand, and a way back into everything else
-// (patterns from Tarteel's planner, Quran.com's "Continue", and Apple's Fitness summary).
+// Pick up where you left off (a row of session cards you can swipe through), the ways to study (tiles),
+// and this week (streak and daily goal).
 
 const hijriDate = (d) => {
   try { return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(d); } catch { return ''; }
 };
 
-// A progress ring (for the daily goal)
-const ring = (f, size = 30) => {
-  const r = (size - 5) / 2, c = 2 * Math.PI * r, p = Math.max(0, Math.min(1, f));
+// A progress ring (the daily goal, and around the play button of a session card)
+const ring = (f, size = 30, width = 4, track = 'var(--fill-2)', color = 'var(--accent)') => {
+  const r = (size - width - 1) / 2, c = 2 * Math.PI * r, p = Math.max(0, Math.min(1, f));
   return `<svg class="ring" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true">
-    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--fill-2)" stroke-width="4"/>
-    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round"
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${track}" stroke-width="${width}"/>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round"
       stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>
   </svg>`;
 };
 
 const pagesLabel = (x) => (x === 0.5 ? '½ page' : `${x} ${x === 1 ? 'page' : 'pages'}`);
+
+const ago = (t) => {
+  if (!t) return '';
+  const s = (Date.now() - t) / 1000;
+  const fmt = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  if (s < 60) return 'just now';
+  if (s < 3600) return fmt.format(-Math.round(s / 60), 'minute');
+  if (s < 86400) return fmt.format(-Math.round(s / 3600), 'hour');
+  return fmt.format(-Math.round(s / 86400), 'day');
+};
+
+// A session card: a tinted card you tap to open, with a round play button (a ring shows progress)
+const sessionCard = ({ kind, eyebrow, title, sub, meta = '', href, play, playLabel, progress = 0, icon = icons.play, arabic = '' }) => `
+  <article class="session session-${kind}">
+    <a class="session-open" href="${href}" aria-label="${esc(`${eyebrow}: ${title}`)}"></a>
+    <p class="session-eyebrow">${esc(eyebrow)}</p>
+    <h2 class="session-title">${esc(title)}</h2>
+    <p class="session-sub">${esc(sub)}</p>
+    ${meta ? `<p class="session-meta">${esc(meta)}</p>` : ''}
+    ${arabic ? `<span class="ar session-ar" lang="ar" dir="rtl" aria-hidden="true">${esc(arabic)}</span>` : ''}
+    <a class="session-play" href="${play}" aria-label="${esc(playLabel)}" data-unlock>
+      ${ring(progress, 64, 3, 'rgba(255,255,255,0.28)', '#fff')}
+      <span class="session-play-icon">${icon}</span>
+    </a>
+  </article>`;
+
+const tile = (href, icon, title, sub, extra = '') => `
+  <a class="tile" href="${href}" ${extra}>
+    <span class="tile-icon" aria-hidden="true">${icon}</span>
+    <span class="tile-text"><strong>${esc(title)}</strong><span>${esc(sub)}</span></span>
+  </a>`;
 
 async function homeView() {
   view.innerHTML = loading();
@@ -149,6 +198,7 @@ async function homeView() {
   const hijri = hijriDate(now);
   const last = store.getLast();
   const lastCh = last && chapters[last.surah - 1];
+  const plan = revision.todayPlan({ cap: settings.reviewCap });
   const due = revision.dueCount();
   const goal = settings.dailyPages || 1;
   const passed = pages.passedToday();
@@ -156,90 +206,274 @@ async function homeView() {
   const week = activity.week();
   const memorized = store.totalMemorized();
   const pagesPassed = new Set(Object.keys(store.getPagesPassed()).map((k) => k.split(':')[1])).size;
-  const surahsDone = chapters.filter((c) => store.countMemorized(c.id) === c.verses_count).length;
-  const recent = store.getRecent().filter((n) => n !== last?.surah).slice(0, 4).map((n) => chapters[n - 1]).filter(Boolean);
-
-  // the next page to learn, in the surah you're memorizing
   const next = lastCh ? pages.nextToLearn(last.surah, store.getMemorizedSet(last.surah), lastCh.verses_count) : null;
-  const lastPage = last ? pages.pageOf(last.surah, last.from) : null;
-  const memHere = lastCh ? store.countMemorized(last.surah) : 0;
+  const readPage = store.getLastRead() || (last ? pages.pageOf(last.surah, last.from) : 1) || 1;
+  const readParts = pages.partsOnPage(readPage);
 
-  const hero = lastCh ? `
-    <section class="card hero" aria-label="Continue memorizing">
-      <p class="eyebrow">Continue memorizing</p>
-      <div class="hero-top">
-        <div class="hero-names">
-          <h2 class="hero-title">${esc(lastCh.name_simple)}</h2>
-          <p class="muted">${last.from === last.to ? `Ayah ${last.from}` : `Ayat ${last.from}–${last.to}`}${lastPage ? ` · page ${lastPage}` : ''}</p>
-        </div>
-        <span class="ar hero-ar" lang="ar" dir="rtl">${esc(lastCh.name_arabic)}</span>
-      </div>
-      <div class="hero-progress">${progressBar(pct(memHere, lastCh.verses_count))}<span class="muted small">${memHere} of ${lastCh.verses_count} ayat memorized</span></div>
-      <a class="btn primary wide inset-btn" href="#/surah/${last.surah}">${icons.play}<span>Continue</span></a>
-    </section>` : `
-    <section class="card hero welcome" aria-label="Start memorizing">
-      <h2 class="hero-title">Start your hifz</h2>
-      <p class="muted">Choose a short passage. Hifz plays each ayah a few times, links it to the ones before, and keeps repeating until you move on. Good places to start:</p>
-      <div class="list start-list">
-        <a class="row chev" href="#/surah/1"><span class="row-label">Al-Fatihah <span class="muted small">· 7 ayat</span></span><span class="ar row-ar" lang="ar" dir="rtl">الفاتحة</span></a>
-        <a class="row chev" href="#/surah/78"><span class="row-label">Juz ʿAmma <span class="muted small">· from An-Naba</span></span><span class="ar row-ar" lang="ar" dir="rtl">النبإ</span></a>
-        <a class="row chev" href="#/surah/67"><span class="row-label">Al-Mulk <span class="muted small">· 30 ayat</span></span><span class="ar row-ar" lang="ar" dir="rtl">الملك</span></a>
-      </div>
-    </section>`;
+  // ---- session cards
+  const cards = [];
+  if (lastCh) {
+    const memHere = store.countMemorized(last.surah);
+    const page = pages.pageOf(last.surah, last.from);
+    cards.push(sessionCard({
+      kind: 'memorize', eyebrow: 'Memorize', title: lastCh.name_simple, arabic: lastCh.name_arabic,
+      sub: `${last.from === last.to ? `Ayah ${last.from}` : `Ayat ${last.from}–${last.to}`}${page ? ` · page ${page}` : ''}`,
+      meta: last.at ? ago(last.at) : `${memHere} of ${lastCh.verses_count} memorized`,
+      href: `#/surah/${last.surah}`, play: `#/surah/${last.surah}/play`, playLabel: `Play ayat ${span(last.from, last.to)} of ${lastCh.name_simple}`,
+      progress: memHere / lastCh.verses_count,
+    }));
+  } else {
+    cards.push(sessionCard({
+      kind: 'memorize', eyebrow: 'Start here', title: 'Al-Fatihah', arabic: 'الفاتحة', sub: '7 ayat · the opening of the Quran',
+      meta: 'A good first surah to memorize', href: '#/surah/1', play: '#/surah/1/play', playLabel: 'Start memorizing Al-Fatihah',
+    }));
+  }
+  if (due) {
+    const first = plan.today[0];
+    const more = plan.today.length - 1;
+    cards.push(sessionCard({
+      kind: 'revise', eyebrow: 'Revise', title: `${due} ${due === 1 ? 'ayah' : 'ayat'} due`,
+      sub: first ? `${surahName(first.surah)} ${span(first.from, first.to)}${more > 0 ? ` and ${more} more` : ''}` : 'From your revision',
+      meta: plan.doneToday ? `${plan.doneToday} done today` : 'Spaced repetition',
+      href: '#/today', play: '#/today/start', playLabel: 'Start revision', icon: icons.calendar,
+      progress: plan.doneToday / Math.max(1, plan.doneToday + due),
+    }));
+  }
+  cards.push(sessionCard({
+    kind: 'read', eyebrow: store.getLastRead() ? 'Continue reading' : 'Read', title: `Page ${readPage}`,
+    sub: readParts.length ? readParts.map((p) => surahName(p.surah)).join(' · ') : 'The Madinah Mushaf',
+    meta: `Juz ${juzOfPage(readPage)} · page by page`, href: `#/read/${readPage}`, play: `#/read/${readPage}`,
+    playLabel: `Read page ${readPage}`, icon: icons.bookOpen, progress: readPage / 604,
+  }));
+  for (const n of store.getRecent().filter((x) => x !== last?.surah).slice(0, 2)) {
+    const c = chapters[n - 1];
+    if (!c) continue;
+    const m = store.countMemorized(n);
+    cards.push(sessionCard({
+      kind: 'recent', eyebrow: 'Recent', title: c.name_simple, arabic: c.name_arabic, sub: `${c.verses_count} ayat · ${c.translated_name.name}`,
+      meta: m ? `${m} of ${c.verses_count} memorized` : 'Not started', href: `#/surah/${n}`, play: `#/surah/${n}/play`,
+      playLabel: `Play ${c.name_simple}`, progress: m / c.verses_count,
+    }));
+  }
+
+  // ---- tiles: the ways to study
+  const s = lastCh ? last.surah : 1;
+  const tiles = [
+    tile(lastCh ? `#/surah/${s}` : '#/surahs', icons.repeat, 'Memorize', 'Ayah by ayah'),
+    tile(`#/read/${readPage}`, icons.bookOpen, 'Read', 'Page by page'),
+    tile(`#/surah/${s}/ctx`, icons.bulb, 'Understand', 'Meaning and context'),
+    tile(lastCh ? `#/test/${s}` : '#/surahs', icons.mic, 'Test yourself', 'Recite from memory'),
+    tile('#/today', icons.calendar, 'Revise', due ? `${due} ${due === 1 ? 'ayah' : 'ayat'} due` : 'Spaced repetition'),
+    tile('#/surahs', icons.layers, 'Browse', 'Surah, juz or page', 'data-browse="juz"'),
+  ];
 
   const done = fmtPages(passed) || '0';
-  const streakValue = st.days ? `${st.days} ${st.days === 1 ? 'day' : 'days'}` : '—';
+  const streakTitle = st.days ? `${st.days}-day streak` : 'No streak yet';
   const streakHint = st.days ? (st.doneToday ? 'Done for today' : 'Practise today to keep it going') : 'Practise today to start one';
 
   view.innerHTML = `
-    <p class="home-date">${esc(now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}${hijri ? ` · ${esc(hijri)}` : ''}</p>
-    <h1 class="large-title" data-title="Home">Assalamu alaikum</h1>
+    <div class="home">
+      <header class="home-head">
+        <p class="home-date">${esc(now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}${hijri ? ` · ${esc(hijri)}` : ''}</p>
+        <h1 class="large-title" data-title="Home">Assalamu alaikum</h1>
+      </header>
 
-    ${hero}
+      <section class="rail-wrap" aria-label="Pick up where you left off" aria-roledescription="carousel">
+        <div class="rail" id="rail">${cards.join('')}</div>
+        ${cards.length > 1 ? `<div class="rail-dots" id="rail-dots">${cards.map((_, i) => `<button type="button" aria-label="Card ${i + 1} of ${cards.length}" aria-current="${i === 0}"></button>`).join('')}</div>` : ''}
+      </section>
 
-    <h2 class="list-header">Today</h2>
-    <div class="list today-list">
-      <a class="row chev" href="#/today">
-        <span class="row-icon" aria-hidden="true">${icons.calendar}</span>
-        <span class="row-label">Revision</span>
-        <span class="row-value${due ? ' due' : ''}">${due ? `${due} ${due === 1 ? 'ayah' : 'ayat'} due` : 'All done'}</span>
-      </a>
-      <a class="row chev" href="${next ? `#/surah/${last.surah}/p${next.page}` : '#/surahs'}">
-        <span class="row-icon ring-icon" aria-hidden="true">${ring(passed / goal, 26)}</span>
-        <span class="row-label">Daily goal${next ? `<span class="row-sub">Next: page ${next.page}</span>` : ''}</span>
-        <span class="row-value">${done} of ${pagesLabel(goal)}</span>
-      </a>
-      <div class="row streak-row">
-        <span class="row-icon" aria-hidden="true">${icons.flame}</span>
-        <span class="row-label">Streak<span class="row-sub">${esc(streakHint)}</span></span>
-        <span class="row-value">${streakValue}</span>
+      <section class="tiles" aria-label="Ways to study">${tiles.join('')}</section>
+
+      <div class="home-bottom">
+      <section class="card week-card" aria-label="This week">
+        <div class="week-top">
+          <span class="week-icon" aria-hidden="true">${icons.flame}</span>
+          <span class="week-text"><strong>${streakTitle}</strong><span class="muted">${esc(streakHint)}</span></span>
+          <a class="goal" href="${next ? `#/surah/${s}/p${next.page}` : '#/surahs'}" aria-label="Daily goal: ${done} of ${pagesLabel(goal)}${next ? `, next page ${next.page}` : ''}">
+            ${ring(passed / goal, 44, 5)}
+            <span class="goal-text"><strong>${done}/${goal === 0.5 ? '½' : goal}</strong><span class="muted">${goal === 1 || goal === 0.5 ? 'page' : 'pages'}</span></span>
+          </a>
+        </div>
         <ol class="week" aria-label="The last seven days">
           ${week.map((d) => `<li class="${d.active ? 'on' : ''}${d.isToday ? ' today' : ''}" title="${esc(d.name)}${d.active ? ': practised' : ''}"><i></i><span>${esc(d.letter)}</span></li>`).join('')}
         </ol>
+      </section>
+
+      <a class="progress-line" href="#/progress">
+        <span><strong>${memorized}</strong> ayat memorized · <strong>${pagesPassed}</strong> of 604 pages passed</span>
+        <span class="progress-more">Progress ${icons.chevron}</span>
+      </a>
       </div>
-    </div>
-    <p class="list-footer">A page counts when you recite all of it in Test yourself with no mistakes. Change the goal in <a href="#/settings">Settings</a>.</p>
-
-    <h2 class="list-header">Progress</h2>
-    <a class="stats stats-link" href="#/progress" aria-label="See your progress">
-      <span class="stat"><span class="stat-n">${memorized}</span><span class="muted small">ayat memorized</span></span>
-      <span class="stat"><span class="stat-n">${pagesPassed}</span><span class="muted small">of 604 pages passed</span></span>
-      <span class="stat"><span class="stat-n">${surahsDone}</span><span class="muted small">surahs complete</span></span>
-    </a>
-
-    ${recent.length ? `<h2 class="list-header">Recent</h2><ol class="list surah-list">${recent.map(surahRow).join('')}</ol>` : ''}
-
-    <h2 class="list-header">Browse</h2>
-    <div class="list browse-links">
-      <a class="row chev" href="#/surahs" data-browse="surah"><span class="row-icon" aria-hidden="true">${icons.book}</span><span class="row-label">All surahs</span><span class="row-value">114</span></a>
-      <a class="row chev" href="#/surahs" data-browse="juz"><span class="row-icon" aria-hidden="true">${icons.layers}</span><span class="row-label">By juz</span><span class="row-value">30</span></a>
-      <a class="row chev" href="#/surahs" data-browse="page"><span class="row-icon" aria-hidden="true">${icons.page}</span><span class="row-label">Go to a page</span><span class="row-value">1–604</span></a>
     </div>`;
 
-  view.querySelector('.browse-links').addEventListener('click', (e) => {
-    const a = e.target.closest('[data-browse]');
-    if (a) saveSettings({ browseMode: a.dataset.browse });
+  // Play buttons start audio after the next page loads: unlock it within this tap
+  view.querySelector('.home').addEventListener('click', (e) => {
+    if (e.target.closest('[data-unlock]')) player.unlock();
+    const b = e.target.closest('[data-browse]');
+    if (b) saveSettings({ browseMode: b.dataset.browse });
   });
+
+  // The dots follow the card in view; tapping a dot brings its card into view
+  const rail = $('#rail'), dots = $('#rail-dots');
+  if (dots) {
+    const items = [...rail.children];
+    // the first card that's mostly in view (with two or three cards in view, the leftmost)
+    const shown = new Set();
+    const io = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        const i = items.indexOf(en.target);
+        if (en.intersectionRatio >= 0.6) shown.add(i); else shown.delete(i);
+      }
+      const first = shown.size ? Math.min(...shown) : 0;
+      dots.querySelectorAll('button').forEach((d, k) => d.setAttribute('aria-current', String(k === first)));
+    }, { root: rail, threshold: [0, 0.6, 1] });
+    items.forEach((c) => io.observe(c));
+    dots.addEventListener('click', (e) => {
+      const i = [...dots.children].indexOf(e.target.closest('button'));
+      if (i >= 0) items[i].scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest', inline: 'start' });
+    });
+    cleanup = () => io.disconnect();
+  }
+}
+
+// ---------- Mushaf pages as continuous text (the Page layout and the reader) ----------
+
+// The page each juz starts on (Madinah Mushaf), from Quran.com's juz and page data
+const JUZ_START = [1, 22, 42, 62, 82, 102, 121, 142, 162, 182, 201, 222, 242, 262, 282, 302, 322, 342, 362, 382, 402, 422, 442, 462, 482, 502, 522, 542, 562, 582];
+function juzOfPage(p) {
+  let j = 1;
+  for (let k = 0; k < JUZ_START.length; k++) if (p >= JUZ_START[k]) j = k + 1;
+  return j;
+}
+
+const BASMALA = 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ';
+
+function surahBanner(n) {
+  const c = chapters[n - 1];
+  return `<div class="surah-banner"><span class="ar" lang="ar" dir="rtl">سُورَةُ ${esc(c.name_arabic)}</span><span class="banner-en">${esc(c.name_simple)}</span></div>
+    ${c.bismillah_pre ? `<p class="ar mushaf-basmala" lang="ar" dir="rtl">${BASMALA}</p>` : ''}`;
+}
+
+// Ayat as one running text, each with its end marker; `ids` gives each ayah id="aN" (one surah only)
+const mushafAyat = (surah, verses, { ids = false, memorized = null } = {}) => verses.map((v) => `<span class="pv-ayah${memorized?.has(v.n) ? ' memorized' : ''}" data-s="${surah}" data-n="${v.n}"${ids ? ` id="a${v.n}"` : ''}>${v.html}<span class="ayah-end"> ${arNum(v.n)}</span></span>`).join(' ');
+
+async function pageParts(page) {
+  return Promise.all(pages.partsOnPage(page).map(async (p) => ({ ...p, verses: (await api.getVerses(p.surah)).slice(p.from - 1, p.to) })));
+}
+
+// The surah page's Page layout: this surah's ayat, page by page
+function surahPagesHtml(num, verses, memorized) {
+  const list = pages.pagesOf(num);
+  if (!list.length) return `<section class="pv-block"><p class="ar mushaf-text" lang="ar" dir="rtl">${mushafAyat(num, verses, { ids: true, memorized })}</p></section>`;
+  return list.map((pg) => `
+    <section class="pv-block" data-page="${pg.page}" aria-label="Page ${pg.page}">
+      <header class="pv-head"><span>Page ${pg.page}</span><span>Juz ${juzOfPage(pg.page)}</span></header>
+      <p class="ar mushaf-text" lang="ar" dir="rtl">${mushafAyat(num, verses.slice(pg.from - 1, pg.to), { ids: true, memorized })}</p>
+    </section>`).join('');
+}
+
+// ---------- read: the Mushaf page by page ----------
+
+// Two facing pages when there's room (an open mushaf: the odd page on the right)
+const spreadMQ = matchMedia('(orientation: landscape) and (min-width: 760px), (min-width: 1100px)');
+
+async function readerView(arg) {
+  view.innerHTML = loading();
+  await ensureChapters();
+  await pages.load();
+  const clamp = (p) => Math.min(604, Math.max(1, Math.round(p) || 1));
+  let page = clamp(Number(arg) || store.getLastRead() || 1);
+  view.innerHTML = `
+    <div class="reader" style="--reader-scale:${settings.readerScale || 1}">
+      <header class="reader-head">
+        <div class="reader-titles">
+          <h1 class="page-title reader-title" id="rd-title"></h1>
+          <p class="muted reader-sub" id="rd-sub"></p>
+        </div>
+        <div class="reader-tools" role="group" aria-label="Text size">
+          <button class="btn small-btn" id="rd-smaller" type="button" aria-label="Smaller text">A<sup>−</sup></button>
+          <button class="btn small-btn" id="rd-bigger" type="button" aria-label="Larger text">A<sup>+</sup></button>
+        </div>
+      </header>
+      <div class="spread${settings.tajweed ? '' : ' no-tajweed'}" id="spread" dir="rtl"></div>
+      <nav class="reader-nav" aria-label="Turn the page">
+        <button class="btn" id="rd-next" type="button"><span class="flip">${icons.chevron}</span><span>Next</span></button>
+        <a class="link reader-where" id="rd-where" href="#/surahs" data-browse="page"></a>
+        <button class="btn" id="rd-prev" type="button"><span>Previous</span>${icons.chevron}</button>
+      </nav>
+      <div class="reader-actions" id="rd-actions"></div>
+    </div>`;
+
+  const pairOf = (p) => (spreadMQ.matches ? (p % 2 ? [p, p + 1] : [p - 1, p]).filter((x) => x >= 1 && x <= 604) : [p]);
+  let token = 0;
+  const render = async () => {
+    const my = ++token;
+    const pair = pairOf(page);
+    const data = await Promise.all(pair.map(async (p) => ({ p, parts: await pageParts(p) })));
+    if (my !== token || !$('#spread')) return;
+    $('#spread').classList.toggle('two', pair.length > 1);
+    $('#spread').innerHTML = data.map(({ p, parts }) => `
+      <article class="mushaf-page" aria-label="Page ${p}">
+        <header class="mp-head"><span class="ar" lang="ar">${esc(parts.map((x) => chapters[x.surah - 1].name_arabic).join(' · '))}</span><span class="mp-juz">Juz ${juzOfPage(p)}</span></header>
+        <div class="mp-body">${parts.map((x) => `${x.from === 1 ? surahBanner(x.surah) : ''}<p class="ar mushaf-text" lang="ar" dir="rtl">${mushafAyat(x.surah, x.verses)}</p>`).join('')}</div>
+        <footer class="mp-foot">${arNum(p)}</footer>
+      </article>`).join('');
+    const parts = data.flatMap((d) => d.parts);
+    const names = [...new Set(parts.map((x) => surahName(x.surah)))];
+    const title = names.join(' · ');
+    $('#rd-title').textContent = title;
+    $('#rd-sub').textContent = `${pair.length > 1 ? `Pages ${pair[0]}–${pair[1]}` : `Page ${pair[0]}`} · Juz ${juzOfPage(pair[0])}`;
+    $('#rd-where').textContent = pair.length > 1 ? `${pair[0]}–${pair[1]} of 604` : `${pair[0]} of 604`;
+    $('#rd-next').disabled = pair[pair.length - 1] >= 604;
+    $('#rd-prev').disabled = pair[0] <= 1;
+    // memorize what's on these pages
+    $('#rd-actions').innerHTML = parts.map((x) => `<a class="btn small-btn" href="#/surah/${x.surah}/a${x.from}-${x.to}">${icons.repeat}<span>Memorize ${esc(surahName(x.surah))} ${span(x.from, x.to)}</span></a>`).join('');
+    // the address follows the page (no new history entry per page), and the title too
+    store.setLastRead(page);
+    nav.replaceTop(`#/read/${page}`);
+    nav.setTitle(title);
+    $('#nav-title').textContent = title;
+    document.title = `${title} · Hifz`;
+  };
+  const turn = (d) => {
+    const pair = pairOf(page);
+    const target = clamp(d > 0 ? pair[pair.length - 1] + 1 : pair[0] - 1);
+    if (target === page && pair.includes(target)) return;
+    page = target;
+    render();
+    scrollTo({ top: 0 });
+  };
+  $('#rd-next').addEventListener('click', () => turn(1));
+  $('#rd-prev').addEventListener('click', () => turn(-1));
+  const scale = (d) => {
+    const v = Math.min(1.6, Math.max(0.8, Math.round(((settings.readerScale || 1) + d) * 10) / 10));
+    saveSettings({ readerScale: v });
+    view.querySelector('.reader').style.setProperty('--reader-scale', v);
+  };
+  $('#rd-smaller').addEventListener('click', () => scale(-0.1));
+  $('#rd-bigger').addEventListener('click', () => scale(0.1));
+  $('#rd-where').addEventListener('click', () => saveSettings({ browseMode: 'page' }));
+  // swipe like a mushaf: towards the right for the next page (the edge is left for the system's Back)
+  let sx = 0, sy = 0, st = 0;
+  const spread = $('#spread');
+  spread.addEventListener('touchstart', (e) => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now(); }, { passive: true });
+  spread.addEventListener('touchend', (e) => {
+    const t = e.changedTouches[0];
+    const dx = t.clientX - sx, dy = t.clientY - sy;
+    if (sx < 24 || Date.now() - st > 800 || Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+    turn(dx > 0 ? 1 : -1);
+  }, { passive: true });
+  const onKey = (e) => {
+    if (e.target.closest('input, select, textarea')) return;
+    if (e.key === 'ArrowLeft') turn(1);
+    else if (e.key === 'ArrowRight') turn(-1);
+  };
+  document.addEventListener('keydown', onKey);
+  const onSpread = () => render();
+  spreadMQ.addEventListener('change', onSpread);
+  cleanup = () => { document.removeEventListener('keydown', onKey); spreadMQ.removeEventListener('change', onSpread); };
+  await render();
 }
 
 // ---------- browse: surahs, juz, pages ----------
@@ -355,9 +589,11 @@ async function surahView(n, at) {
   if (!settings.reciter || api.reciter(settings.reciter).id !== settings.reciter) saveSettings({ reciter: 'abkar' });
   if (player.session && player.session.meta.surah !== n) player.stop();
   current = { num: n, chapter, verses, timings: null, audioUrl: null, initial: null };
-  const m = /^([ap])(\d+)$/.exec(at || '');
-  if (m && m[1] === 'a') { const a = Math.min(Number(m[2]), verses.length); current.initial = { from: a, to: Math.min(a + 4, verses.length) }; }
-  if (m && m[1] === 'p') { const part = pages.partOf(n, Number(m[2])); if (part) current.initial = { from: part.from, to: part.to }; }
+  const ma = /^a(\d+)(?:-(\d+))?$/.exec(at || ''), mp = /^p(\d+)$/.exec(at || '');
+  if (ma) { const a = Math.min(Number(ma[1]), verses.length); current.initial = { from: a, to: Math.min(ma[2] ? Math.max(a, Number(ma[2])) : a + 4, verses.length) }; }
+  if (mp) { const part = pages.partOf(n, Number(mp[1])); if (part) current.initial = { from: part.from, to: part.to }; }
+  current.autoplay = at === 'play';
+  current.scrollToCtx = at === 'ctx';
   store.addRecent(n);
   renderSurah();
   const offTime = player.onTime(highlight);
@@ -381,6 +617,8 @@ function renderSurah() {
 
   view.innerHTML = `
     <a href="#/" class="back">${icons.back}<span>Surahs</span></a>
+    <div class="surah-split">
+    <div class="surah-side">
     <header class="surah-head">
       <p class="ar surah-title-ar" lang="ar" dir="rtl">${esc(chapter.name_arabic)}</p>
       <h1>${esc(chapter.name_simple)}</h1>
@@ -452,6 +690,15 @@ function renderSurah() {
       </div>
     </section>
 
+    </div>
+    <div class="surah-main">
+    <div class="text-head">
+      <h2 class="list-header">Text</h2>
+      <div class="seg-control layout-mode" role="radiogroup" aria-label="Text layout">
+        <button type="button" role="radio" data-layout="ayah" aria-checked="${settings.layout !== 'page'}">Ayah by ayah</button>
+        <button type="button" role="radio" data-layout="page" aria-checked="${settings.layout === 'page'}">Page</button>
+      </div>
+    </div>
     <div class="mem-bar">
       <span id="mem-count"></span>
       <span class="mem-actions">
@@ -465,8 +712,10 @@ function renderSurah() {
 
     ${tajweedLegend()}
 
-    <div class="ayat${settings.showTranslation ? '' : ' no-tr'}${settings.tajweed ? '' : ' no-tajweed'}" id="ayat">
-      ${verses.map((v) => ayahHtml(v, mem.has(v.n))).join('')}
+    <div class="ayat${settings.showTranslation ? '' : ' no-tr'}${settings.tajweed ? '' : ' no-tajweed'}${settings.layout === 'page' ? ' layout-page' : ''}" id="ayat">
+      ${ayatHtml(num, verses, mem)}
+    </div>
+    </div>
     </div>`;
 
   updateMemCount();
@@ -510,7 +759,26 @@ function renderSurah() {
     location.hash = `#/test/${current.num}`;
   });
 
+  view.querySelector('.layout-mode').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-layout]');
+    if (!b || b.dataset.layout === settings.layout) return;
+    saveSettings({ layout: b.dataset.layout });
+    for (const x of view.querySelectorAll('.layout-mode [data-layout]')) x.setAttribute('aria-checked', String(x === b));
+    const box = $('#ayat');
+    box.classList.toggle('layout-page', settings.layout === 'page');
+    box.innerHTML = ayatHtml(num, verses, store.getMemorizedSet(num));
+    lastHighlighted = null;
+    markFixedAyat();
+  });
+
   $('#ayat').addEventListener('click', (e) => {
+    // Page layout: tap an ayah to hear it (or, with the text hidden, to check it)
+    const pv = e.target.closest('.pv-ayah');
+    if (pv) {
+      if ($('#ayat').classList.contains('test-mode')) pv.classList.toggle('revealed');
+      else playOne(Number(pv.dataset.n));
+      return;
+    }
     const art = e.target.closest('.ayah');
     if (!art) return;
     const n = Number(art.dataset.n);
@@ -526,7 +794,7 @@ function renderSurah() {
     const on = $('#ayat').classList.toggle('test-mode');
     e.target.setAttribute('aria-pressed', String(on));
     e.target.textContent = on ? 'Show text' : 'Hide text';
-    for (const el of document.querySelectorAll('.ayah-text.revealed')) el.classList.remove('revealed');
+    for (const el of document.querySelectorAll('.ayah-text.revealed, .pv-ayah.revealed')) el.classList.remove('revealed');
     if (on) toast('Recite from memory. Tap an ayah to check it.');
   });
 
@@ -567,6 +835,9 @@ function tajweedLegend() {
   </details>`;
 }
 
+// The surah's text in the chosen layout: one card per ayah, or running text page by page
+const ayatHtml = (num, verses, mem) => (settings.layout === 'page' ? surahPagesHtml(num, verses, mem) : verses.map((v) => ayahHtml(v, mem.has(v.n))).join(''));
+
 const ayahHtml = (v, memorized) => `
   <article class="ayah${memorized ? ' memorized' : ''}" data-n="${v.n}" id="a${v.n}">
     <div class="ayah-tools">
@@ -601,10 +872,10 @@ function toggleMemorized(n, art) {
 
 function refreshMemorized() {
   const set = store.getMemorizedSet(current.num);
-  for (const art of document.querySelectorAll('.ayah')) {
+  for (const art of document.querySelectorAll('.ayah, .pv-ayah')) {
     const on = set.has(Number(art.dataset.n));
     art.classList.toggle('memorized', on);
-    art.querySelector('.mem').setAttribute('aria-pressed', String(on));
+    art.querySelector('.mem')?.setAttribute('aria-pressed', String(on));
   }
   updateMemCount();
 }
@@ -681,6 +952,8 @@ async function loadAudioState() {
   controls.hidden = false;
   fillPageSelects(marked);
   updatePlan();
+  // the Home card's play button: start the range as soon as it can play (audio was unlocked by that tap)
+  if (current.autoplay) { current.autoplay = false; startRange(); }
   return true;
 }
 
@@ -1002,6 +1275,7 @@ async function updateContext(r) {
   }
   ctxData = { range: { from: r.from, to: r.to }, data };
   box.innerHTML = ctxHead(r) + `<div class="list">${contextRows(r, data)}</div>` + ctxSource;
+  if (current.scrollToCtx) { current.scrollToCtx = false; box.scrollIntoView({ block: 'start' }); scrollBy(0, -60); }
   requestAnimationFrame(() => {
     for (const more of box.querySelectorAll('[data-more]')) {
       const el = more.previousElementSibling;
@@ -1267,7 +1541,11 @@ async function playFull() {
 }
 
 async function startSession(opts) {
-  if (opts.range) activity.mark('practice');
+  if (opts.range) {
+    activity.mark('practice');
+    const l = store.getLast();
+    if (l && l.surah === current.num) store.setLast({ ...l, at: Date.now() });
+  }
   const r = api.reciter(settings.reciter);
   const src = await api.resolveAudio(current.audioUrl);
   player.start({
@@ -1805,6 +2083,13 @@ async function todayView() {
 
 let reviewQueue = null; // { passages, index, revised }
 
+function startTodayReview() {
+  const plan = revision.todayPlan({ cap: settings.reviewCap });
+  if (!plan.today.length) return false;
+  reviewQueue = { passages: [...plan.today.filter((p) => p.old), ...plan.today.filter((p) => !p.old)], index: 0, revised: 0, again: 0 };
+  return true;
+}
+
 function startReview(passages) {
   reviewQueue = { passages, index: 0, revised: 0, again: 0 };
   if (location.hash === '#/review') route();
@@ -2113,7 +2398,7 @@ bar.addEventListener('click', (e) => {
 
 // ---------- settings ----------
 
-const APP_VERSION = '2026.12.04-1';
+const APP_VERSION = '2026.12.11-1';
 
 const selectRow = (name, label, options, value) => `
   <label class="row">

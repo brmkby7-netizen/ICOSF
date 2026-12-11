@@ -33,6 +33,8 @@ const DEFAULTS = {
   rangeMode: 'ayat',
   dailyPages: 1,
   browseMode: 'surah',
+  layout: 'ayah',        // the surah page's text: 'ayah' (one card per ayah) or 'page' (continuous, like the Mushaf)
+  readerScale: 1,
   theme: 'auto',
   repeats: 3,
   linkRepeats: 2,
@@ -75,6 +77,9 @@ export function setPlan(surah, plan) {
 // Days with practice, revision or a test: { "YYYY-MM-DD": { practice, revise, test } }
 export const getActivity = () => read('activity', {});
 export const saveActivity = (v) => write('activity', v);
+// The Mushaf page last open in the reader
+export const getLastRead = () => read('lastread', null);
+export const setLastRead = (page) => write('lastread', page);
 // Surahs opened lately, newest first
 export const getRecent = () => read('recent', []);
 export function addRecent(surah) {

@@ -4,10 +4,14 @@ A small installable web app (PWA) for memorizing the Quran ayah by ayah. You can
 
 ## Features
 
-- **Home**: what to do today and where you stand, on one screen.
-  - **Continue memorizing**: the surah and range you were on (with its Mushaf page and how much of the surah you've memorized) and one button to carry on. On a first visit: a short explanation and three good places to start.
-  - **Today**: revision due, your **daily goal** (pages passed in Test yourself today, with a ring, and the next page to learn), and your **streak** (days in a row with practice, revision or a test) with the last seven days.
-  - **Progress** (ayat memorized, pages passed, surahs complete), **Recent** surahs, and **Browse** shortcuts. The date is shown in both the Gregorian and Hijri calendars.
+- **Home**: pick up where you left off, choose how to study, and see your week.
+  - **Session cards** you swipe through (with page dots): *Memorize* (your range, its page, when you last practised; the round play button opens it and starts playing), *Revise* (ayat due; play goes straight into the review), *Continue reading* (the page you were on), and recent surahs. A ring around each play button shows progress. On a first visit: Al-Fatihah to start.
+  - **Tiles** for the ways to study: Memorize (ayah by ayah), Read (page by page), Understand (meaning and context), Test yourself, Revise, Browse.
+  - **This week**: your streak with the last seven days, and the daily page goal as a ring; a line with ayat memorized and pages passed leads to Progress. The date is shown in both the Gregorian and Hijri calendars.
+- **Two ways to read**:
+  - On the surah page, the text can be **Ayah by ayah** (a card per ayah with translation, play, timing and ✓) or **Page** (running text like the Mushaf, page by page, with page and juz; tap an ayah to hear it, memorized ayat have green markers, Hide text works too).
+  - **Read** (from Home): the Mushaf page by page across the whole Quran, with surah banners and the basmala, the surah and juz at the top of each page, and the page number below. Turn pages with the buttons, the arrow keys or a swipe (towards the right for the next page, as in a mushaf); text size A−/A+. "Memorize …" opens exactly the ayat on the page. The reader remembers your page, and turning pages doesn't add steps to Back.
+- **Landscape and wide screens**: the reader shows two facing pages like an open mushaf (the odd page on the right); the surah page puts practice in a column beside the text; Home shows two session cards at a time and three tile columns; on landscape phones the tab bar is compact (icon beside the label) and nothing sits under the notch.
 - **Browse** (Surahs tab): by **surah** (search by name, number or Arabic), by **juz** (opens at the juz's first ayah), or **go to a page** of the 604-page Mushaf (shows what's on it; opens with that page as the range).
 - **Navigation**, iOS style: five tabs (Home, Surahs, Revise, Progress, Settings). Each tab keeps its place, so switching away and back returns you where you were; Back goes back (to where you came from, named after it) and the list is where you left it; tapping the tab you're on returns to its first page, then to the top; the phone's Back gesture closes an open sheet first; every page has its own title; an unknown address goes Home. Pages can be linked directly (e.g. `#/surah/78/p583`, `#/surah/2/a142`).
 - **Range practice**: choose a range (say ayat 1–5), how many times each ayah repeats, and how many times to read the linked ayat together. With each ayah ×3 and linking ×2:

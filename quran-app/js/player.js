@@ -14,6 +14,8 @@
 // to the next segment while playing (muted during the jump), and plays muted through the
 // "pause to recite" gaps. It only pauses when you pause, stop, or the session ends.
 
+const SILENT = 'data:audio/wav;base64,UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+
 export class Player {
   constructor() {
     this.audio = new Audio();
@@ -45,6 +47,20 @@ export class Player {
   }
 
   onState(fn) { this.stateListeners.add(fn); return () => this.stateListeners.delete(fn); }
+
+  // Call inside a tap that will start playback later (after loading): a phone only lets audio start
+  // from a tap, so the element plays a moment of silence now and may play the recitation afterwards.
+  unlock() {
+    if (this.unlocked || this.session) return;
+    this.unlocked = true;
+    const a = this.audio;
+    if (a.src) return;
+    a.muted = true;
+    a.src = SILENT;
+    const p = a.play();
+    const done = () => { a.muted = false; };
+    if (p) p.then(() => { this.selfPaused = !a.paused; a.pause(); done(); }).catch(done); else done();
+  }
   onTime(fn) { this.timeListeners.add(fn); return () => this.timeListeners.delete(fn); }
 
   snapshot() {

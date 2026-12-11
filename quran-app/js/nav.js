@@ -74,6 +74,11 @@ export function onChange(hash) {
 }
 
 export function setTitle(title) { if (top()) top().title = title; }
+// The page on screen changed its address without a new history entry (turning pages in the reader)
+export function replaceTop(hash) {
+  if (top()) top().hash = norm(hash);
+  history.replaceState(history.state, '', hash);
+}
 
 // The Back button: label and what it does
 export function backInfo() {
@@ -107,12 +112,28 @@ export function tabTap(t) {
 }
 
 // Sheets: Back (the browser button or a swipe) closes an open sheet instead of leaving the page.
+// Closing a sheet removes its history entry with history.back(), which happens a moment later; a link
+// followed in that moment would be undone by it, so navigation waits until it's done.
+let closing = null;
+export const settled = () => closing || Promise.resolve();
 export function openSheet(dlg) {
   if (dlg.open) return;
   dlg.showModal();
   history.pushState({ sheet: true }, '');
-  dlg.addEventListener('close', () => { if (history.state && history.state.sheet) history.back(); }, { once: true });
+  dlg.addEventListener('close', () => {
+    if (!(history.state && history.state.sheet)) return;
+    closing = new Promise((resolve) => addEventListener('popstate', () => { closing = null; resolve(); }, { once: true }));
+    history.back();
+  }, { once: true });
 }
+document.addEventListener('click', (e) => {
+  if (!closing || e.defaultPrevented) return;
+  const a = e.target.closest('a[href^="#"]');
+  if (!a) return;
+  e.preventDefault();
+  const href = a.getAttribute('href');
+  closing.then(() => { location.hash = href; });
+});
 addEventListener('popstate', () => {
   const open = document.querySelector('dialog[open]');
   if (open && !(history.state && history.state.sheet)) open.close();
