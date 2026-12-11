@@ -2,8 +2,9 @@
 // returns you to where you were. Back really goes back (and the page is where you left it), tapping the
 // tab you're on returns to its first page (or scrolls to the top), and Back closes an open sheet first.
 
-export const ROOT = { home: '#/', surahs: '#/surahs', today: '#/today', progress: '#/progress', settings: '#/settings' };
-export const LABEL = { home: 'Home', surahs: 'Surahs', today: 'Revise', progress: 'Progress', settings: 'Settings' };
+// Four tabs, one per way of studying. Settings opens from Today, Progress from Revise.
+export const ROOT = { today: '#/', memorize: '#/surahs', read: '#/read', revise: '#/revise' };
+export const LABEL = { today: 'Today', memorize: 'Memorize', read: 'Read', revise: 'Revise' };
 
 const norm = (h) => (h && h !== '#' && h !== '#/' ? h : '#/');
 const rootTab = (hash) => Object.keys(ROOT).find((t) => ROOT[t] === norm(hash)) || null;
@@ -11,11 +12,13 @@ const rootTab = (hash) => Object.keys(ROOT).find((t) => ROOT[t] === norm(hash)) 
 // The tab a page belongs to when it's opened directly (a reload or a shared link)
 export function tabOf(hash) {
   const page = norm(hash).replace(/^#\/?/, '').split('/')[0];
-  if (!page) return 'home';
-  if (page === 'today' || page === 'review') return 'today';
-  if (page === 'progress' || page === 'settings') return page;
-  return 'surahs';
+  if (!page || page === 'settings') return 'today';
+  if (page === 'revise' || page === 'today' || page === 'review' || page === 'progress') return 'revise';
+  if (page === 'read') return 'read';
+  return 'memorize';
 }
+// The reader is a tab of its own, a single page that turns: opening it from anywhere goes to that tab
+const isReader = (hash) => /^#\/read(\/|$)/.test(norm(hash));
 
 let tab = null;
 const stacks = {};          // tab → [{ hash, y, title, pushed }]
@@ -31,7 +34,8 @@ export function init(hash) {
   tab = tabOf(hash);
   for (const t of Object.keys(ROOT)) stacks[t] = [{ hash: ROOT[t], y: 0, title: LABEL[t] }];
   // opened straight on an inner page: Back leads to the tab's first page
-  if (!rootTab(hash)) stacks[tab].push({ hash, y: 0, title: '', pushed: false });
+  if (isReader(hash)) stacks.read = [{ hash, y: 0, title: LABEL.read }];
+  else if (!rootTab(hash)) stacks[tab].push({ hash, y: 0, title: '', pushed: false });
   history.scrollRestoration = 'manual';
   addEventListener('scroll', () => { lastY = scrollY; }, { passive: true });
 }
@@ -60,6 +64,12 @@ export function onChange(hash) {
   if (other) {
     tab = other;
     return { tab, y: top().y || 0 };
+  }
+  // The reader, from a link (Continue reading on Today): the Read tab, at that page
+  if (isReader(hash)) {
+    tab = 'read';
+    stacks.read = [{ hash, y: 0, title: LABEL.read }];
+    return { tab, y: 0 };
   }
   // A tab's first page, from a link: that tab, from its start
   const r = rootTab(hash);

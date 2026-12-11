@@ -69,7 +69,7 @@ const progressBar = (p) => `<span class="bar" role="progressbar" aria-valuenow="
 
 // ---------- router ----------
 
-const PAGES = new Set(['', 'surahs', 'surah', 'read', 'test', 'mark', 'today', 'review', 'progress', 'settings']);
+const PAGES = new Set(['', 'surahs', 'surah', 'read', 'test', 'mark', 'revise', 'today', 'review', 'progress', 'settings']);
 
 // One page at a time: if the address changes while a page is still loading, the newer address is shown
 // once it finishes (otherwise a slow page could finish last and cover the one you asked for).
@@ -88,7 +88,8 @@ async function routeOnce() {
   nav.closeSheets();
   if (!player.session) hideBar();
   const [page, arg, arg2] = location.hash.replace(/^#\/?/, '').split('/');
-  if (!PAGES.has(page)) { location.replace('#/'); return; }   // an unknown address: Home
+  if (!PAGES.has(page)) { location.replace('#/'); return; }   // an unknown address: Today
+  if (page === 'today') { location.replace(`#/revise${arg ? `/${arg}` : ''}`); return; }   // the old address of Revise
   for (const a of document.querySelectorAll('[data-nav]')) {
     const on = a.dataset.nav === nav.activeTab();
     a.classList.toggle('active', on);
@@ -100,8 +101,8 @@ async function routeOnce() {
     else if (page === 'surahs') await browseView();
     else if (page === 'test') await testView(Number(arg), arg2);
     else if (page === 'read') await readerView(arg);
-    else if (page === 'today') {
-      // #/today/start (the Revise card's play button): straight into today's revision
+    else if (page === 'revise') {
+      // #/revise/start (the Revise card's play button): straight into today's revision
       if (arg === 'start' && startTodayReview()) { nav.replaceTop('#/review'); await reviewView(); } else await todayView();
     }
     else if (page === 'review') await reviewView();
@@ -140,8 +141,8 @@ document.querySelector('.tabbar').addEventListener('click', (e) => {
 });
 
 // ---------- home ----------
-// Pick up where you left off (a row of session cards you can swipe through), the ways to study (tiles),
-// and this week (streak and daily goal).
+// Pick up where you left off (a row of session cards you can swipe through) and this week (streak and
+// daily goal). The ways to study are the tabs.
 
 const hijriDate = (d) => {
   try { return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(d); } catch { return ''; }
@@ -183,12 +184,6 @@ const sessionCard = ({ kind, eyebrow, title, sub, meta = '', href, play, playLab
       <span class="session-play-icon">${icon}</span>
     </a>
   </article>`;
-
-const tile = (href, icon, title, sub, extra = '') => `
-  <a class="tile" href="${href}" ${extra}>
-    <span class="tile-icon" aria-hidden="true">${icon}</span>
-    <span class="tile-text"><strong>${esc(title)}</strong><span>${esc(sub)}</span></span>
-  </a>`;
 
 async function homeView() {
   view.innerHTML = loading();
@@ -235,7 +230,7 @@ async function homeView() {
       kind: 'revise', eyebrow: 'Revise', title: `${due} ${due === 1 ? 'ayah' : 'ayat'} due`,
       sub: first ? `${surahName(first.surah)} ${span(first.from, first.to)}${more > 0 ? ` and ${more} more` : ''}` : 'From your revision',
       meta: plan.doneToday ? `${plan.doneToday} done today` : 'Spaced repetition',
-      href: '#/today', play: '#/today/start', playLabel: 'Start revision', icon: icons.calendar,
+      href: '#/revise', play: '#/revise/start', playLabel: 'Start revision', icon: icons.calendar,
       progress: plan.doneToday / Math.max(1, plan.doneToday + due),
     }));
   }
@@ -256,16 +251,7 @@ async function homeView() {
     }));
   }
 
-  // ---- tiles: the ways to study
   const s = lastCh ? last.surah : 1;
-  const tiles = [
-    tile(lastCh ? `#/surah/${s}` : '#/surahs', icons.repeat, 'Memorize', 'Ayah by ayah'),
-    tile(`#/read/${readPage}`, icons.bookOpen, 'Read', 'Page by page'),
-    tile(`#/surah/${s}/ctx`, icons.bulb, 'Understand', 'Meaning and context'),
-    tile(lastCh ? `#/test/${s}` : '#/surahs', icons.mic, 'Test yourself', 'Recite from memory'),
-    tile('#/today', icons.calendar, 'Revise', due ? `${due} ${due === 1 ? 'ayah' : 'ayat'} due` : 'Spaced repetition'),
-    tile('#/surahs', icons.layers, 'Browse', 'Surah, juz or page', 'data-browse="juz"'),
-  ];
 
   const done = fmtPages(passed) || '0';
   const streakTitle = st.days ? `${st.days}-day streak` : 'No streak yet';
@@ -275,15 +261,13 @@ async function homeView() {
     <div class="home">
       <header class="home-head">
         <p class="home-date">${esc(now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}${hijri ? ` · ${esc(hijri)}` : ''}</p>
-        <h1 class="large-title" data-title="Home">Assalamu alaikum</h1>
+        <h1 class="large-title" data-title="Today">Assalamu alaikum</h1>
       </header>
 
       <section class="rail-wrap" aria-label="Pick up where you left off" aria-roledescription="carousel">
         <div class="rail" id="rail">${cards.join('')}</div>
         ${cards.length > 1 ? `<div class="rail-dots" id="rail-dots">${cards.map((_, i) => `<button type="button" aria-label="Card ${i + 1} of ${cards.length}" aria-current="${i === 0}"></button>`).join('')}</div>` : ''}
       </section>
-
-      <section class="tiles" aria-label="Ways to study">${tiles.join('')}</section>
 
       <div class="home-bottom">
       <section class="card week-card" aria-label="This week">
@@ -2012,7 +1996,7 @@ function fmtWhen(t) {
 function revisionCard() {
   const due = revision.dueCount();
   if (!due) return '';
-  return `<a class="card revision-card" href="#/today">
+  return `<a class="card revision-card" href="#/revise">
     <span class="continue-row"><span class="eyebrow">Today’s revision</span><strong>${due} ${due === 1 ? 'ayah' : 'ayat'} due</strong></span>
   </a>`;
 }
@@ -2113,7 +2097,7 @@ async function audioFor(surah) {
 
 async function reviewView() {
   if (!reviewQueue || reviewQueue.index >= reviewQueue.passages.length) {
-    if (!reviewQueue) { location.replace('#/today'); return; }
+    if (!reviewQueue) { location.replace('#/revise'); return; }
     return reviewSummary();
   }
   view.innerHTML = loading();
@@ -2126,7 +2110,7 @@ async function reviewView() {
   const firstWord = verses[0]?.text.split(' ')[0] || '';
 
   view.innerHTML = `
-    <a href="#/today" class="back">${icons.back}<span>Today</span></a>
+    <a href="#/revise" class="back">${icons.back}<span>Revise</span></a>
     <p class="muted small review-count">Passage ${q.index + 1} of ${q.passages.length} · ${passageLabel(p)}</p>
     <h1 class="page-title">${esc(surahName(p.surah))} · ${p.from === p.to ? `ayah ${p.from}` : `ayat ${p.from}–${p.to}`}</h1>
     <p class="muted" id="review-help">Recite from memory, then reveal to check yourself.</p>
@@ -2239,7 +2223,7 @@ function reviewSummary() {
     <div class="empty">
       <h1 class="page-title">Revision done. Masha’Allah!</h1>
       <p class="muted">${q.revised} ${q.revised === 1 ? 'ayah' : 'ayat'} revised${q.again ? `, ${q.again} to look at again tomorrow` : ''}.</p>
-      ${plan.today.length ? `<p class="muted">${plan.shownAyat} more ayat are due today.</p><a class="btn primary" href="#/today">Continue</a>` : `
+      ${plan.today.length ? `<p class="muted">${plan.shownAyat} more ayat are due today.</p><a class="btn primary" href="#/revise">Continue</a>` : `
         ${plan.nextDue ? `<p class="muted">Next revision: ${fmtWhen(plan.nextDue)}.</p>` : ''}
         <a class="btn" href="#/">Back to Home</a>`}
     </div>`;
@@ -2398,7 +2382,7 @@ bar.addEventListener('click', (e) => {
 
 // ---------- settings ----------
 
-const APP_VERSION = '2026.12.11-1';
+const APP_VERSION = '2026.12.11-2';
 
 const selectRow = (name, label, options, value) => `
   <label class="row">
@@ -2545,6 +2529,10 @@ function setupNav() {
     a.addEventListener('click', (e) => { e.preventDefault(); nav.back(); });
     left.append(a);
   }
+  const right = $('#navbar .nav-right');
+  const here = location.hash || '#/';
+  right.innerHTML = here === '#/' ? `<a class="nav-icon" href="#/settings" aria-label="Settings" title="Settings">${icons.gear}</a>`
+    : here === '#/revise' ? '<a class="nav-text" href="#/progress">Progress</a>' : '';
   const title = view.querySelector('.large-title, .page-title, .surah-head h1');
   const text = title ? (title.dataset.title || title.textContent.trim()) : '';
   $('#nav-title').textContent = text;

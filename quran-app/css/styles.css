@@ -195,7 +195,12 @@ h1, h2, h3 { margin: 0; font-weight: 700; }
 }
 .navbar.collapsed .nav-title { opacity: 1; transform: none; }
 .nav-left { justify-self: start; min-width: 0; }
-.nav-right { justify-self: end; }
+.nav-right { justify-self: end; display: flex; align-items: center; }
+/* Settings (on Today) and Progress (on Revise) live in the navigation bar, not in the tab bar */
+.nav-icon { display: grid; place-items: center; width: 44px; height: 44px; color: var(--accent); }
+.nav-icon svg { width: 24px; height: 24px; }
+.nav-icon:active, .nav-text:active { opacity: 0.4; }
+.nav-text { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; font-size: 17px; color: var(--accent); }
 
 .back {
   display: inline-flex;
@@ -253,7 +258,6 @@ h1, h2, h3 { margin: 0; font-weight: 700; }
 .tabbar a.active { color: var(--accent); }
 .tab-icon { position: relative; display: grid; place-items: center; width: 28px; height: 28px; }
 .tab-icon svg { width: 28px; height: 28px; }
-.tabbar a[data-nav="settings"] svg { width: 25px; height: 25px; }
 .tabbar a.active .tab-icon svg * { stroke-width: 2.2; }
 .badge {
   position: absolute;
@@ -1526,28 +1530,8 @@ body.has-mic { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom
 .rail-dots button::before { content: ''; width: 7px; height: 7px; border-radius: 4px; background: var(--fill-2); transition: width 0.2s, background-color 0.2s; }
 .rail-dots button[aria-current="true"]::before { width: 18px; background: var(--accent); }
 
-/* the ways to study */
-.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
-.tile {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 78px;
-  padding: 14px;
-  border-radius: 18px;
-  background: var(--card);
-  color: var(--ink);
-  transition: transform 0.15s;
-}
-.tile:active { transform: scale(0.98); }
-.tile-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
-.tile-icon svg { width: 22px; height: 22px; }
-.tile-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
-.tile-text strong { font-size: 17px; line-height: 22px; font-weight: 600; }
-.tile-text span { font-size: 14px; line-height: 18px; color: var(--muted); }
-
 /* this week: streak, daily goal, the last seven days */
-.week-card { margin-top: 18px; }
+.week-card { margin-top: 14px; }
 .week-top { display: flex; align-items: center; gap: 12px; }
 .week-icon { display: grid; place-items: center; flex: none; width: 32px; color: var(--accent); }
 .week-icon svg { width: 26px; height: 26px; }
@@ -1639,7 +1623,6 @@ body.has-mic { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom
   :root { --tabbar-h: 44px; }
   .tabbar a { flex-direction: row; gap: 6px; max-width: 170px; font-size: 12px; }
   .tab-icon, .tab-icon svg { width: 23px; height: 23px; }
-  .tabbar a[data-nav="settings"] svg { width: 21px; height: 21px; }
   .badge { top: -6px; left: 13px; }
   .large-title, .page-title { font-size: 28px; line-height: 34px; margin-bottom: 10px; }
   .session { min-height: 150px; }
@@ -1659,7 +1642,6 @@ body.has-mic { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom
 @media (orientation: landscape) and (min-width: 760px), (min-width: 1100px) {
   .container { max-width: 1180px; }
   .session { flex-basis: calc(50% - 6px); }
-  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .home-bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; margin-top: 18px; }
   .home-bottom > * { margin-top: 0; }
   .surah-split { display: grid; grid-template-columns: minmax(300px, min(38%, 400px)) minmax(0, 1fr); gap: 24px; align-items: start; }
