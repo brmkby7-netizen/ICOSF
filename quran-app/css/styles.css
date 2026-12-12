@@ -765,6 +765,112 @@ select { border-radius: 10px; }
 }
 .player-move + .player-progress { display: none; }
 .player-progress i { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
+
+/* The bar comes up from below. Tucked (while listening), it steps aside into a small pill; away (the
+   surah page's own Start button is in view), it isn't shown at all. Only transform and opacity move. */
+.player { animation: player-in 0.4s var(--ease); }
+@keyframes player-in { from { opacity: 0; transform: translateY(16px); } }
+.player-full { transition: transform 0.4s var(--ease), opacity 0.25s var(--ease), visibility 0s; }
+.player.tucked .player-full,
+.player.away .player-full {
+  transform: translateY(calc(100% + 16px));
+  opacity: 0;
+  visibility: hidden;
+  transition: transform 0.4s var(--ease), opacity 0.2s var(--ease), visibility 0s 0.4s;
+}
+.player .player-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  max-width: min(340px, calc(100% - 16px));
+  height: 44px;
+  margin: 0;
+  border-radius: 22px;
+  background: var(--bar);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
+  box-shadow: var(--shadow), 0 0 0 0.5px var(--bar-line);
+  transform: translate(-50%, 12px);
+  opacity: 0;
+  visibility: hidden;
+  transition: transform 0.3s var(--ease), opacity 0.2s var(--ease), visibility 0s 0.3s;
+}
+.player.tucked .player-pill {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  visibility: visible;
+  transition: transform 0.4s var(--ease) 0.1s, opacity 0.25s var(--ease) 0.1s, visibility 0s;
+}
+.pill-pp {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+.pill-pp svg { width: 22px; height: 22px; }
+.pill-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 16px 0 2px;
+  border: 0;
+  border-radius: 0 22px 22px 0;   /* flush with the pill's end: the same radius */
+  background: none;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.pill-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill-open em { color: var(--accent); font-style: normal; }
+.pill-open svg { flex: none; width: 12px; height: 12px; color: var(--muted); transform: rotate(-90deg); }
+
+/* docked on the surah page before playing: the range (tap to change it) and a play button */
+.dock-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(14px - 8px);   /* the bar's 14px corner less its 8px padding */
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dock-info > span { max-width: 100%; }
+.dock-change { color: var(--accent); font-weight: 600; }
+.dock-play {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+.dock-play svg { width: 22px; height: 22px; margin-left: 2px; }
+.dock-play:active, .pill-pp:active, .pill-open:active { opacity: 0.75; }
 .wide-only { }
 @media (max-width: 480px) { .wide-only { display: none; } }
 

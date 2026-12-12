@@ -86,6 +86,7 @@ async function route() {
 async function routeOnce() {
   if (cleanup) { cleanup(); cleanup = null; }
   nav.closeSheets();
+  unwatchStart();
   if (!player.session) hideBar();
   const [page, arg, arg2] = location.hash.replace(/^#\/?/, '').split('/');
   if (!PAGES.has(page)) { location.replace('#/'); return; }   // an unknown address: Today
@@ -115,6 +116,7 @@ async function routeOnce() {
     view.innerHTML = errorView(err);
   }
   setupNav();
+  renderBar();
 }
 
 // Every change of address: work out the tab and stack, show the page, put it where it was left
@@ -703,6 +705,7 @@ function renderSurah() {
     </div>`;
 
   updateMemCount();
+  watchStart($('#start'));
 
   $('#reciter-btn').addEventListener('click', () => openReciterPicker(changeReciter));
   $('#fav-chips').addEventListener('click', (e) => {
@@ -936,7 +939,7 @@ async function loadAudioState() {
   controls.hidden = false;
   fillPageSelects(marked);
   updatePlan();
-  // the Home card's play button: start the range as soon as it can play (audio was unlocked by that tap)
+  // the Today card's play button: start the range as soon as it can play (audio was unlocked by that tap)
   if (current.autoplay) { current.autoplay = false; startRange(); }
   return true;
 }
@@ -1079,6 +1082,7 @@ function updatePlan() {
     toast(`Ayat ${span(pending[0], pending.at(-1))} added to Revise.`);
     updatePlan();
   });
+  renderBar();   // the docked bar shows this range
 }
 
 function rememberRange(r) {
@@ -1091,7 +1095,7 @@ async function startRange() {
   const r = readRange();
   rememberRange(r);
   updatePlan();
-  await startSession({ steps: rangeSteps(r), gap: r.gap, title: `ayat ${span(r.from, r.to)}`, range: true, loop: { from: r.from, to: r.to } });
+  await startSession({ steps: rangeSteps(r), gap: r.gap, repeats: r.repeats, link: r.link, title: `ayat ${span(r.from, r.to)}`, range: true, loop: { from: r.from, to: r.to } });
 }
 
 async function moveOn() {
@@ -1107,7 +1111,7 @@ async function moveOn() {
   rememberRange(next);
   movedTo = next.to;
   updatePlan();
-  await startSession({ steps: moveOnSteps(r), gap: r.gap, title: `ayat ${span(next.from, next.to)}`, range: true, loop: { from: next.from, to: next.to } });
+  await startSession({ steps: moveOnSteps(r), gap: r.gap, repeats: r.repeats, link: r.link, title: `ayat ${span(next.from, next.to)}`, range: true, loop: { from: next.from, to: next.to } });
 }
 
 // ---------- reciter picker (searchable) ----------
@@ -1509,7 +1513,7 @@ async function moveOnPage() {
   rememberRange(next);
   movedTo = 0;
   updatePlan();
-  await startSession({ steps: rangeSteps(next), gap: r.gap, title: `page ${np.page}`, range: true, loop: { from: next.from, to: next.to } });
+  await startSession({ steps: rangeSteps(next), gap: r.gap, repeats: r.repeats, link: r.link, title: `page ${np.page}`, range: true, loop: { from: next.from, to: next.to } });
 }
 
 async function playOne(n) {
@@ -1543,6 +1547,10 @@ async function startSession(opts) {
       reciter: api.reciterLabel(r),
       title: `${current.chapter.name_simple} ${opts.title}`.trim(),
       range: !!opts.range,
+      loop: opts.loop || null,
+      gap: opts.gap,
+      repeats: opts.repeats,
+      link: opts.link,
     },
   });
 }
@@ -2312,20 +2320,76 @@ player.onState(updateWakeLock);
 document.addEventListener('visibilitychange', updateWakeLock);
 
 // ---------- player bar ----------
+// One bar at the bottom, on every tab:
+// - Before anything plays, on a surah page: a docked bar that starts the range. It steps away while
+//   the page's own Start button is in view, so there's never two of them.
+// - While a session plays, it tucks into a small pill a moment after playback starts, so the text
+//   has the room. Scrolling, tapping the pill or pausing brings the whole bar back, with Move on
+//   whenever the range can still move forward (from any tab).
+
+const TUCK_AFTER = 2500;
+let barHtml = '';
+let tuckTimer = 0;
+let startObs = null;
+let startVisible = true;
+let wasActive = false;
+let wasPaused = false;
 
 player.onState((s) => {
   if (s.error) toast(s.error, 5000);
   if (s.done && current && s.meta?.surah === current.num && $('#plan')) updatePlan();
   if (!s.active) {
-    bar.hidden = true;
-    document.body.classList.remove('has-player');
     document.querySelector('.ayah.playing')?.classList.remove('playing');
     lastHighlighted = null;
+  }
+  if (!s.active || s.paused) { clearTimeout(tuckTimer); tuckTimer = 0; setTucked(false); }
+  else if (!wasActive || wasPaused) { setTucked(false); scheduleTuck(); }   // just started or resumed
+  wasActive = s.active;
+  wasPaused = !!s.paused;
+  renderBar(s);
+});
+
+function renderBar(s = player.snapshot()) {
+  if (s.active) {
+    bar.classList.remove('away');
+    showBar(playerHtml(s));
     return;
+  }
+  const r = dockRange();
+  if (!r) { hideBar(); return; }
+  bar.classList.toggle('away', startVisible);
+  showBar(dockHtml(r));
+}
+
+function showBar(html) {
+  if (html !== barHtml) {
+    // the bar is redrawn as playback moves on: keep keyboard focus on the same control
+    const key = bar.contains(document.activeElement) ? barControlKey(document.activeElement) : null;
+    bar.innerHTML = html;
+    barHtml = html;
+    if (key) bar.querySelector(key)?.focus({ preventScroll: true });
   }
   bar.hidden = false;
   document.body.classList.add('has-player');
+}
 
+// A selector that finds the same control in the redrawn bar
+function barControlKey(el) {
+  const cls = el.classList[0] ? `.${el.classList[0]}` : '';
+  for (const a of ['data-act', 'data-dock']) if (el.hasAttribute(a)) return `${cls}[${a}="${el.getAttribute(a)}"]`;
+  for (const a of ['data-move', 'data-untuck']) if (el.hasAttribute(a)) return `[${a}]`;
+  return el.matches('.player-title') ? '.player-title' : null;
+}
+
+function hideBar() {
+  bar.hidden = true;
+  bar.innerHTML = '';
+  barHtml = '';
+  bar.classList.remove('away', 'tucked');
+  document.body.classList.remove('has-player');
+}
+
+function playerHtml(s) {
   let label;
   if (s.kind === 'full') label = 'Whole surah';
   else if (s.kind === 'ayah') label = `Ayah ${s.from}`;
@@ -2335,46 +2399,160 @@ player.onState((s) => {
     if (s.repeats > 1) label += ` · ${s.r} of ${s.repeats}`;
     if (s.count > 1) label = `${s.index + 1}/${s.count} · ${label}`;
   }
+  // the pill's short form: what's playing and how far round
+  let short = s.kind === 'full' ? 'Whole surah' : s.kind === 'ayah' ? `Ayah ${s.from}` : `Ayat ${s.from}–${s.to}`;
+  if (s.looping) short += ' · on repeat';
+  else if (s.repeats > 1) short += ` · ${s.r} of ${s.repeats}`;
 
   const multi = s.count > 1;
-  const move = moveOnLabel(s.meta);
-  bar.innerHTML = `
-    <div class="player-inner">
-      <div class="player-info">
-        <a href="#/surah/${s.meta.surah}" class="player-title">${esc(s.meta.surahName)}<span class="wide-only"> · ${esc(s.meta.reciter)}</span></a>
-        <span class="player-label">${s.gapping ? '<em>Your turn, recite…</em> · ' : ''}${label}</span>
+  const move = moveOnLabel(s);
+  return `
+    <div class="player-full">
+      <div class="player-inner">
+        <div class="player-info">
+          <a href="#/surah/${s.meta.surah}" class="player-title">${esc(s.meta.surahName)}<span class="wide-only"> · ${esc(s.meta.reciter)}</span></a>
+          <span class="player-label">${s.gapping ? '<em>Your turn, recite…</em> · ' : ''}${label}</span>
+        </div>
+        <div class="player-ctrls">
+          ${multi ? `<button class="icon-btn" data-act="prev" aria-label="Previous step" ${s.index === 0 ? 'disabled' : ''}>${icons.prev}</button>` : ''}
+          <button class="icon-btn pp" data-act="toggle" aria-label="${s.paused ? 'Resume' : 'Pause'}">${s.paused ? icons.play : icons.pause}</button>
+          ${multi ? `<button class="icon-btn" data-act="next" aria-label="Next step" ${s.index >= s.count - 1 ? 'disabled' : ''}>${icons.next}</button>` : ''}
+          <button class="icon-btn" data-act="stop" aria-label="Stop">${icons.stop}</button>
+        </div>
       </div>
-      <div class="player-ctrls">
-        ${multi ? `<button class="icon-btn" data-act="prev" aria-label="Previous step" ${s.index === 0 ? 'disabled' : ''}>${icons.prev}</button>` : ''}
-        <button class="icon-btn pp" data-act="toggle" aria-label="${s.paused ? 'Resume' : 'Pause'}">${s.paused ? icons.play : icons.pause}</button>
-        ${multi ? `<button class="icon-btn" data-act="next" aria-label="Next step" ${s.index >= s.count - 1 ? 'disabled' : ''}>${icons.next}</button>` : ''}
-        <button class="icon-btn" data-act="stop" aria-label="Stop">${icons.stop}</button>
-      </div>
+      ${move ? `<button class="player-move" data-move type="button"><span>${move}</span>${icons.next}</button>` : ''}
+      ${multi && !s.looping ? `<div class="player-progress"><i style="width:${Math.round(s.progress * 100)}%"></i></div>` : ''}
     </div>
-    ${move ? `<button class="player-move" data-move type="button"><span>${move}</span>${icons.next}</button>` : ''}
-    ${multi && !s.looping ? `<div class="player-progress"><i style="width:${Math.round(s.progress * 100)}%"></i></div>` : ''}`;
-});
-
-// "Move on: ayat 2–6" when the range on the open surah page can still move forward.
-function moveOnLabel(meta) {
-  if (!meta?.range || !current || meta.surah !== current.num || !$('#move-on-box') || $('#move-on-box').hidden) return '';
-  return esc(`Move on: ${$('#move-on-label').textContent}`);
+    <div class="player-pill">
+      <button class="pill-pp" type="button" data-act="toggle" aria-label="${s.paused ? 'Resume' : 'Pause'}">${s.paused ? icons.play : icons.pause}</button>
+      <button class="pill-open" type="button" data-untuck aria-label="${esc(`${s.meta.surahName}, ${short}. Show the player`)}"><span>${s.gapping ? '<em>Your turn</em>' : esc(short)}</span>${icons.chevron}</button>
+    </div>`;
 }
 
-function hideBar() {
-  bar.hidden = true;
-  document.body.classList.remove('has-player');
+// The surah page's range, for the docked bar (null when there's nothing to start)
+function dockRange() {
+  if (!current || !$('#start') || $('#practice-controls')?.hidden || !$('#from')?.options.length) return null;
+  return readRange();
+}
+
+const dockHtml = (r) => `
+  <div class="player-full">
+    <div class="player-inner dock">
+      <button class="dock-info" type="button" data-dock="range">
+        <span class="player-title">Ayat ${span(r.from, r.to)}</span>
+        <span class="player-label">${esc($('#rep-summary')?.textContent || '')} · <span class="dock-change">Change</span></span>
+      </button>
+      <button class="dock-play" type="button" data-dock="play" aria-label="Start ayat ${span(r.from, r.to)}">${icons.play}</button>
+    </div>
+  </div>`;
+
+// The docked bar steps away while the page's Start button is in view (above the bar, below the nav bar)
+function watchStart(el) {
+  unwatchStart();
+  if (!el || !('IntersectionObserver' in window)) return;
+  startObs = new IntersectionObserver(([e]) => {
+    if (e.target !== $('#start')) return;
+    startVisible = e.isIntersecting;
+    if (!player.session) renderBar();
+  }, { rootMargin: '-60px 0px -140px 0px', threshold: 1 });
+  startObs.observe(el);
+}
+
+function unwatchStart() {
+  startObs?.disconnect();
+  startObs = null;
+  startVisible = true;
+}
+
+function setTucked(on) {
+  bar.classList.toggle('tucked', on);
+}
+
+const hoverPointer = matchMedia('(hover: hover)');
+// tuck unless the bar is in use: paused, hovered with a mouse, or holding keyboard focus
+function scheduleTuck(ms = TUCK_AFTER) {
+  clearTimeout(tuckTimer);
+  tuckTimer = setTimeout(() => {
+    tuckTimer = 0;
+    if (!player.session || player.paused) return;
+    if ((hoverPointer.matches && bar.matches(':hover')) || bar.querySelector(':focus-visible')) { scheduleTuck(ms); return; }
+    setTucked(true);
+  }, ms);
+}
+
+// The reader scrolling (not "Follow the recitation" scrolling for them) brings the whole bar back
+function wakeBar() {
+  if (!player.session || player.paused) return;
+  setTucked(false);
+  scheduleTuck();
+}
+addEventListener('wheel', wakeBar, { passive: true });
+addEventListener('touchmove', wakeBar, { passive: true });
+addEventListener('keydown', (e) => {
+  if (/^(PageUp|PageDown|ArrowUp|ArrowDown|Home|End| )$/.test(e.key) && !e.target.closest?.('input, select, textarea, [contenteditable]')) wakeBar();
+});
+bar.addEventListener('focusin', () => { if (bar.classList.contains('tucked') && bar.querySelector('.player-full :focus-visible')) wakeBar(); });
+
+// "Move on: ayat 2–6" while a range plays and can still move forward
+function moveOnLabel(s) {
+  const loop = s.meta?.loop;
+  if (!loop || !player.session?.timings?.[loop.to + 1]) return '';
+  return esc(`Move on: ayat ${span(loop.from + 1, loop.to + 1)}`);
+}
+
+// Move on from the player bar, on any tab: the range that's playing slides forward by one ayah
+async function moveOnPlaying() {
+  const s = player.snapshot();
+  const m = s.meta;
+  const timings = player.session?.timings;
+  if (!s.active || !m?.loop || !timings?.[m.loop.to + 1]) return;
+  const onPage = current?.num === m.surah && $('#from') && !$('#practice-controls').hidden;
+  if (onPage) {
+    const shown = readRange();
+    if (shown.from === m.loop.from && shown.to === m.loop.to) { await moveOn(); return; }   // the page's own Move on
+  }
+  const r = { from: m.loop.from, to: m.loop.to, repeats: m.repeats || settings.repeats, link: m.link || settings.linkRepeats, gap: m.gap ?? settings.gap };
+  const next = { from: r.from + 1, to: r.to + 1 };
+  if (revision.addNew(m.surah, [r.from])) {
+    updateDueBadge();
+    toast(`Ayah ${r.from} moved to Revise. It comes back later today.`);
+  }
+  store.setPlan(m.surah, next);
+  store.setLast({ surah: m.surah, from: next.from, to: next.to, at: Date.now() });
+  activity.mark('practice');
+  player.start({
+    key: player.key,
+    src: player.audio.src,
+    timings,
+    steps: moveOnSteps(r),
+    gap: r.gap,
+    loop: next,
+    meta: { ...m, title: `${m.surahName} ayat ${span(next.from, next.to)}`, loop: next },
+  });
+  if (onPage) {   // the page showed another range: it now shows the one playing
+    $('#from').value = String(next.from);
+    $('#to').value = String(next.to);
+    movedTo = next.to;
+    updatePlan();
+  }
 }
 
 bar.addEventListener('click', (e) => {
   const act = e.target.closest('[data-act]')?.dataset.act;
-  if (act) { player[act](); return; }
-  if (e.target.closest('[data-move]')) moveOn();
+  if (act) { player[act](); if (act !== 'stop') scheduleTuck(); return; }
+  if (e.target.closest('[data-move]')) { moveOnPlaying(); scheduleTuck(); return; }
+  if (e.target.closest('[data-untuck]')) { setTucked(false); scheduleTuck(5000); return; }
+  const dock = e.target.closest('[data-dock]')?.dataset.dock;
+  if (dock === 'play') { player.unlock(); startRange(); }
+  else if (dock === 'range') {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    $('.range-list')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+  }
 });
 
 // ---------- settings ----------
 
-const APP_VERSION = '2026.12.11-3';
+const APP_VERSION = '2026.12.12-1';
 
 const selectRow = (name, label, options, value) => `
   <label class="row">
