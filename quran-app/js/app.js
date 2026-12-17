@@ -695,7 +695,7 @@ function followPlayback() {
     follow();
   };
   follower = {
-    // new ayat on screen; after Move on, go straight to the new ayah even just after a scroll
+    // new ayat on screen; after Move on, go straight to the ayah playing even just after a scroll
     reset(moved) { lit = null; if (moved) followAfter = 0; },
   };
 
@@ -886,15 +886,6 @@ function rangeSteps({ from, to, repeats, link }) {
     if (k > from) steps.push({ kind: 'link', from, to: k, repeats: link });
   }
   return steps;
-}
-
-// Moving on from from–to: the new ayah on its own, then the whole new range linked.
-//   2–6: 6 ×3 · 2–6 ×2
-function moveOnSteps({ from, to, repeats, link }) {
-  return [
-    { kind: 'ayah', from: to + 1, to: to + 1, repeats },
-    { kind: 'link', from: from + 1, to: to + 1, repeats: link },
-  ];
 }
 
 function stepsDuration(steps, gap, timings) {
@@ -1188,8 +1179,8 @@ function playNext(next, steps, title) {
 
 const repOf = (m) => ({ repeats: m.repeats || settings.repeats, link: m.link || settings.linkRepeats });
 
-// Move on: the range slides forward one ayah. The ayah that leaves it goes to Revise; the new ayah
-// plays on its own, then the whole new range together, on repeat.
+// Move on: the range slides forward one ayah (1–5 becomes 2–6) and plays together from its first
+// ayah, on repeat (with your pause to recite between repeats). The ayah that leaves it goes to Revise.
 function moveOn() {
   const mv = nextMoves();
   if (!mv?.canMove) return;
@@ -1199,7 +1190,7 @@ function moveOn() {
     toast(`Ayah ${mv.from} moved to Revise. It comes back later today.`);
   }
   const next = { from: mv.from + 1, to: mv.to + 1 };
-  playNext(next, moveOnSteps({ ...mv, ...repOf(m) }), `ayat ${span(next.from, next.to)}`);
+  playNext(next, [], `ayat ${span(next.from, next.to)}`);
 }
 
 // Next page: the whole range goes to Revise and the next page starts (or the rest of this one)
@@ -1819,7 +1810,7 @@ bar.addEventListener('click', (e) => {
 
 // ---------- settings ----------
 
-const APP_VERSION = '2026.12.17-5';
+const APP_VERSION = '2026.12.17-6';
 
 const selectRow = (name, label, options, value) => `
   <label class="row">

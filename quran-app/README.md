@@ -45,8 +45,8 @@ Revise
   3. Ayah 3 ×3, then 1–3 together ×2
   4. …and so on, up to 1–5 together ×2
   5. Then 1–5 keeps repeating together (with your pause between repeats) until you tap **Move on** or Stop. The player shows "on repeat" and how many times it has gone round.
-- **While it plays**: the surah screen shows the ayat of the range, each with the English translation (Saheeh International) under the Arabic. The ayah being recited is highlighted and kept in view; if you scroll, it leaves the scrolling to you for a few seconds, and Move on goes straight to the new ayah.
-- **Move on** (player bar): when you're ready, the range slides forward by one ayah without starting over. You read the new ayah (6) ×3, then the new range (2–6) together, on repeat until you move on again. The ayah that leaves the range goes to Revise. The range is saved per surah, so Start picks up there another day. There's an optional pause after each repeat so you can recite.
+- **While it plays**: the surah screen shows the ayat of the range, each with the English translation (Saheeh International) under the Arabic. The ayah being recited is highlighted and kept in view; if you scroll, it leaves the scrolling to you for a few seconds, and Move on goes straight to the first ayah of the new range.
+- **Move on** (player bar): when you're ready, the range slides forward by one ayah without starting over: 1–5 becomes 2–6, which plays together from its first ayah (2), on repeat until you move on again. The ayah that leaves the range (1) goes to Revise. The range is saved per surah, so Start picks up there another day. There's an optional pause after each repeat so you can recite.
 - **Pages (Madinah Mushaf, 604 pages)**:
   - **Today's page** (Practice sheet): one tap sets the range to the next page of the surah with ayat not yet memorized.
   - **From page / To page** (Practice sheet, *By page*): pick whole pages and the ayat follow.
