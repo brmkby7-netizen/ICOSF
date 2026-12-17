@@ -58,6 +58,17 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
+  <dialog id="setup-sheet" class="sheet setup-sheet" aria-labelledby="setup-sheet-title">
+    <form method="dialog">
+      <div class="grabber" aria-hidden="true"></div>
+      <header class="sheet-head">
+        <h2 id="setup-sheet-title">Practice</h2>
+        <button class="sheet-done" value="close">Done</button>
+      </header>
+      <div id="setup-body"></div>
+    </form>
+  </dialog>
+
   <dialog id="reciter-sheet" class="sheet picker-sheet" aria-labelledby="reciter-sheet-title">
     <form method="dialog">
       <div class="grabber" aria-hidden="true"></div>

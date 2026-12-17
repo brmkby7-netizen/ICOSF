@@ -2,7 +2,7 @@
 // returns you to where you were. Back really goes back (and the page is where you left it), tapping the
 // tab you're on returns to its first page (or scrolls to the top), and Back closes an open sheet first.
 
-// Four tabs, one per way of studying. Settings opens from Today, Progress from Revise.
+// Four tabs, one per way of studying. Settings and Progress open from Today.
 export const ROOT = { today: '#/', memorize: '#/surahs', read: '#/read', revise: '#/revise' };
 export const LABEL = { today: 'Today', memorize: 'Memorize', read: 'Read', revise: 'Revise' };
 
@@ -12,8 +12,8 @@ const rootTab = (hash) => Object.keys(ROOT).find((t) => ROOT[t] === norm(hash)) 
 // The tab a page belongs to when it's opened directly (a reload or a shared link)
 export function tabOf(hash) {
   const page = norm(hash).replace(/^#\/?/, '').split('/')[0];
-  if (!page || page === 'settings') return 'today';
-  if (page === 'revise' || page === 'today' || page === 'review' || page === 'progress') return 'revise';
+  if (!page || page === 'settings' || page === 'progress') return 'today';
+  if (page === 'revise' || page === 'today' || page === 'review') return 'revise';
   if (page === 'read') return 'read';
   return 'memorize';
 }
@@ -122,16 +122,24 @@ export function tabTap(t) {
 }
 
 // Sheets: Back (the browser button or a swipe) closes an open sheet instead of leaving the page.
+// A sheet can open over another (the reciter list over the Practice sheet); each has its own history
+// entry, numbered by how deep it is, and Back closes the top one.
 // Closing a sheet removes its history entry with history.back(), which happens a moment later; a link
 // followed in that moment would be undone by it, so navigation waits until it's done.
 let closing = null;
+const sheets = [];   // open sheets, the top one last
 export const settled = () => closing || Promise.resolve();
+const depth = () => (history.state && history.state.sheet) || 0;
 export function openSheet(dlg) {
   if (dlg.open) return;
   dlg.showModal();
-  history.pushState({ sheet: true }, '');
+  sheets.push(dlg);
+  history.pushState({ sheet: sheets.length }, '');
   dlg.addEventListener('close', () => {
-    if (!(history.state && history.state.sheet)) return;
+    const i = sheets.indexOf(dlg);
+    if (i < 0) return;               // closed by Back: its entry is already gone
+    sheets.splice(i, 1);
+    if (depth() !== i + 1) return;
     closing = new Promise((resolve) => addEventListener('popstate', () => { closing = null; resolve(); }, { once: true }));
     history.back();
   }, { once: true });
@@ -145,8 +153,7 @@ document.addEventListener('click', (e) => {
   closing.then(() => { location.hash = href; });
 });
 addEventListener('popstate', () => {
-  const open = document.querySelector('dialog[open]');
-  if (open && !(history.state && history.state.sheet)) open.close();
+  while (sheets.length > depth()) sheets.pop().close();
 });
 export function closeSheets() {
   for (const d of document.querySelectorAll('dialog[open]')) d.close();

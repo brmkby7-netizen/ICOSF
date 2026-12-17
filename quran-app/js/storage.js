@@ -46,10 +46,9 @@ export const saveSettings = (s) => write('settings', s);
 // Memorized ayat: { [surah]: [ayah, ...] }
 let memorized = read('memorized', {});
 
+// (Ticking ayat as memorized was removed: an ayah now counts once it's in Revise. Ticks saved by
+// earlier versions still count.)
 export const getMemorizedSet = (surah) => new Set(memorized[surah] || []);
-export const countMemorized = (surah) => (memorized[surah] || []).length;
-export const totalMemorized = () =>
-  Object.values(memorized).reduce((n, list) => n + list.length, 0);
 
 // Last practice range, used for "Continue".
 export const getLast = () => read('last', null);
