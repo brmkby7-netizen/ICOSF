@@ -8,9 +8,8 @@
 import * as store from './storage.js';
 
 const DAY = 86400000;
-const HOUR = 3600000;
 export const STEPS = [0.25, 1, 2, 3, 7]; // days until the next review, by stage
-export const LONG_TERM = STEPS.length; // stage at which an ayah counts as "old revision"
+export const LONG_TERM = STEPS.length; // stage at which an ayah counts as "long-term"
 const MAX_PASSAGE = 10; // ayat per review passage
 const STALE_DAYS = 21;
 
@@ -204,5 +203,3 @@ export function stats(now = Date.now()) {
     weak: all.filter((e) => e.l >= 2),
   };
 }
-
-export const HOURS = HOUR;

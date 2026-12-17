@@ -31,7 +31,6 @@ const DEFAULTS = {
   keepAwake: true,
   favoriteReciters: [],
   rangeMode: 'ayat',
-  dailyPages: 1,
   browseMode: 'surah',
   layout: 'ayah',        // the surah page's text: 'ayah' (one card per ayah) or 'page' (continuous, like the Mushaf)
   readerScale: 1,
@@ -86,13 +85,6 @@ export function addRecent(surah) {
   const list = [surah, ...read('recent', []).filter((n) => n !== surah)].slice(0, 6);
   write('recent', list);
 }
-
-// Test yourself: the last day each ayah was recited with no missed or wrong words { "surah:ayah": "YYYY-MM-DD" }
-export const getTested = () => read('tested', {});
-export const saveTested = (v) => write('tested', v);
-// Mushaf pages passed in a test (the part of the page in one surah): { "surah:page": "YYYY-MM-DD" }
-export const getPagesPassed = () => read('pagespassed', {});
-export const savePagesPassed = (v) => write('pagespassed', v);
 
 // Revision schedule: { "surah:ayah": { d: dueMs, s: stage, i: intervalDays, l: lapses, r: lastReviewMs, t: addedMs } }
 export const getReviews = () => read('reviews', {});

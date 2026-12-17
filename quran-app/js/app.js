@@ -3,10 +3,6 @@ import * as store from './storage.js';
 import { Player } from './player.js';
 import { renderMarker } from './marker.js';
 import * as revision from './revision.js';
-import * as recite from './recite/client.js';
-import { ReciteSession } from './recite/session.js';
-import { ayahRef } from './recite/engine.js';
-import * as context from './context.js';
 import { searchReciters } from './search.js';
 import * as pages from './pages.js';
 import * as nav from './nav.js';
@@ -69,7 +65,7 @@ const progressBar = (p) => `<span class="bar" role="progressbar" aria-valuenow="
 
 // ---------- router ----------
 
-const PAGES = new Set(['', 'surahs', 'surah', 'read', 'test', 'mark', 'revise', 'today', 'review', 'progress', 'settings']);
+const PAGES = new Set(['', 'surahs', 'surah', 'read', 'mark', 'revise', 'today', 'review', 'progress', 'settings']);
 
 // One page at a time: if the address changes while a page is still loading, the newer address is shown
 // once it finishes (otherwise a slow page could finish last and cover the one you asked for).
@@ -100,7 +96,6 @@ async function routeOnce() {
   try {
     if (page === 'settings') settingsView();
     else if (page === 'surahs') await browseView();
-    else if (page === 'test') await testView(Number(arg), arg2);
     else if (page === 'read') await readerView(arg);
     else if (page === 'revise') {
       // #/revise/start (the Revise card's play button): straight into today's revision
@@ -143,14 +138,14 @@ document.querySelector('.tabbar').addEventListener('click', (e) => {
 });
 
 // ---------- home ----------
-// Pick up where you left off (a row of session cards you can swipe through) and this week (streak and
-// daily goal). The ways to study are the tabs.
+// Pick up where you left off (a row of session cards you can swipe through) and this week (the streak).
+// The ways to study are the tabs.
 
 const hijriDate = (d) => {
   try { return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(d); } catch { return ''; }
 };
 
-// A progress ring (the daily goal, and around the play button of a session card)
+// A progress ring, around the play button of a session card
 const ring = (f, size = 30, width = 4, track = 'var(--fill-2)', color = 'var(--accent)') => {
   const r = (size - width - 1) / 2, c = 2 * Math.PI * r, p = Math.max(0, Math.min(1, f));
   return `<svg class="ring" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true">
@@ -159,8 +154,6 @@ const ring = (f, size = 30, width = 4, track = 'var(--fill-2)', color = 'var(--a
       stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>
   </svg>`;
 };
-
-const pagesLabel = (x) => (x === 0.5 ? '½ page' : `${x} ${x === 1 ? 'page' : 'pages'}`);
 
 const ago = (t) => {
   if (!t) return '';
@@ -197,13 +190,9 @@ async function homeView() {
   const lastCh = last && chapters[last.surah - 1];
   const plan = revision.todayPlan({ cap: settings.reviewCap });
   const due = revision.dueCount();
-  const goal = settings.dailyPages || 1;
-  const passed = pages.passedToday();
   const st = activity.streak();
   const week = activity.week();
   const memorized = store.totalMemorized();
-  const pagesPassed = new Set(Object.keys(store.getPagesPassed()).map((k) => k.split(':')[1])).size;
-  const next = lastCh ? pages.nextToLearn(last.surah, store.getMemorizedSet(last.surah), lastCh.verses_count) : null;
   const readPage = store.getLastRead() || (last ? pages.pageOf(last.surah, last.from) : 1) || 1;
   const readParts = pages.partsOnPage(readPage);
 
@@ -253,9 +242,6 @@ async function homeView() {
     }));
   }
 
-  const s = lastCh ? last.surah : 1;
-
-  const done = fmtPages(passed) || '0';
   const streakTitle = st.days ? `${st.days}-day streak` : 'No streak yet';
   const streakHint = st.days ? (st.doneToday ? 'Done for today' : 'Practise today to keep it going') : 'Practise today to start one';
 
@@ -276,10 +262,6 @@ async function homeView() {
         <div class="week-top">
           <span class="week-icon" aria-hidden="true">${icons.flame}</span>
           <span class="week-text"><strong>${streakTitle}</strong><span class="muted">${esc(streakHint)}</span></span>
-          <a class="goal" href="${next ? `#/surah/${s}/p${next.page}` : '#/surahs'}" aria-label="Daily goal: ${done} of ${pagesLabel(goal)}${next ? `, next page ${next.page}` : ''}">
-            ${ring(passed / goal, 44, 5)}
-            <span class="goal-text"><strong>${done}/${goal === 0.5 ? '½' : goal}</strong><span class="muted">${goal === 1 || goal === 0.5 ? 'page' : 'pages'}</span></span>
-          </a>
         </div>
         <ol class="week" aria-label="The last seven days">
           ${week.map((d) => `<li class="${d.active ? 'on' : ''}${d.isToday ? ' today' : ''}" title="${esc(d.name)}${d.active ? ': practised' : ''}"><i></i><span>${esc(d.letter)}</span></li>`).join('')}
@@ -287,7 +269,7 @@ async function homeView() {
       </section>
 
       <a class="progress-line" href="#/progress">
-        <span><strong>${memorized}</strong> ayat memorized · <strong>${pagesPassed}</strong> of 604 pages passed</span>
+        <span><strong>${memorized}</strong> ayat memorized</span>
         <span class="progress-more">Progress ${icons.chevron}</span>
       </a>
       </div>
@@ -296,8 +278,6 @@ async function homeView() {
   // Play buttons start audio after the next page loads: unlock it within this tap
   view.querySelector('.home').addEventListener('click', (e) => {
     if (e.target.closest('[data-unlock]')) player.unlock();
-    const b = e.target.closest('[data-browse]');
-    if (b) saveSettings({ browseMode: b.dataset.browse });
   });
 
   // The dots follow the card in view; tapping a dot brings its card into view
@@ -579,7 +559,6 @@ async function surahView(n, at) {
   if (ma) { const a = Math.min(Number(ma[1]), verses.length); current.initial = { from: a, to: Math.min(ma[2] ? Math.max(a, Number(ma[2])) : a + 4, verses.length) }; }
   if (mp) { const part = pages.partOf(n, Number(mp[1])); if (part) current.initial = { from: part.from, to: part.to }; }
   current.autoplay = at === 'play';
-  current.scrollToCtx = at === 'ctx';
   store.addRecent(n);
   renderSurah();
   const offTime = player.onTime(highlight);
@@ -594,8 +573,6 @@ function selectOptions(max, selected) {
 
 function renderSurah() {
   const { num, chapter, verses } = current;
-  ctxKey = '';
-  movedTo = 0;
   const mem = store.getMemorizedSet(num);
   const plan = current.initial || store.getPlan(num);
   const from = plan ? plan.from : 1;
@@ -628,7 +605,6 @@ function renderSurah() {
             <span class="row-value" id="today-page-value"></span>
           </button>
         </div>
-        <p class="list-footer" id="today-page-note"></p>
         <div class="seg-control" id="range-mode" role="radiogroup" aria-label="Choose the range by" hidden>
           <button type="button" role="radio" data-mode="ayat" aria-checked="true">By ayah</button>
           <button type="button" role="radio" data-mode="pages" aria-checked="false">By page</button>
@@ -639,8 +615,6 @@ function renderSurah() {
           <label class="row page-row" hidden><span class="row-label">From page</span><select id="from-page" class="row-select" aria-label="From page"></select></label>
           <label class="row page-row" hidden><span class="row-label">To page</span><select id="to-page" class="row-select" aria-label="To page"></select></label>
         </div>
-        <section class="page-track" id="page-track" aria-label="Pages"></section>
-        <section class="ctx" id="ctx" aria-label="Understand before you memorize"></section>
         <div class="list rep-list">
           <button type="button" class="row disclose" id="rep-toggle" aria-expanded="false" aria-controls="repeats link gap">
             <span class="row-label">Repetition</span>
@@ -666,13 +640,8 @@ function renderSurah() {
             <button class="btn move-on" id="next-page" type="button" hidden><span class="mv-title">${icons.next}Next page</span><span class="mv-sub" id="next-page-label"></span></button>
           </div>
           <p class="list-footer plan" id="move-on-plan"></p>
-          <p class="list-footer move-on-meaning" id="move-on-meaning"></p>
         </div>
         <p class="list-footer plan" id="end-note" hidden></p>
-      </div>
-      <div class="session-choice">
-        <button class="btn wide" id="test-me" type="button">${icons.mic}<span>Test yourself</span></button>
-        <p class="list-footer">Recite the range from memory; the app listens and reveals each word you get right.</p>
       </div>
     </section>
 
@@ -722,10 +691,6 @@ function renderSurah() {
     if (!part) return;
     setRange(part.from, part.to);
   });
-  $('#page-track').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-test-range]');
-    if (b) location.hash = `#/test/${current.num}/${b.dataset.testRange}`;
-  });
   $('#next-page').addEventListener('click', moveOnPage);
   $('#range-mode').addEventListener('click', (e) => {
     const b = e.target.closest('[data-mode]');
@@ -738,13 +703,8 @@ function renderSurah() {
     $('#rep-toggle').setAttribute('aria-expanded', String(open));
     for (const row of document.querySelectorAll('.rep-row')) row.hidden = !open;
   });
-  $('#ctx').addEventListener('click', onContextClick);
   $('#start').addEventListener('click', startRange);
   $('#move-on').addEventListener('click', moveOn);
-  $('#test-me').addEventListener('click', () => {
-    if ($('#from').options.length) rememberRange(readRange());
-    location.hash = `#/test/${current.num}`;
-  });
 
   view.querySelector('.layout-mode').addEventListener('click', (e) => {
     const b = e.target.closest('[data-layout]');
@@ -1052,9 +1012,7 @@ function updatePlan() {
     $('#move-on-label').textContent = `ayat ${span(r.from + 1, r.to + 1)}`;
     $('#move-on').setAttribute('aria-label', `Move on: ayat ${span(r.from + 1, r.to + 1)}`);
     $('#move-on-plan').textContent = `New ayah ${r.to + 1} ×${r.repeats}, then ${span(r.from + 1, r.to + 1)} together, on repeat until you move on again`;
-    showMeaningOf(r.to + 1, $('#move-on-meaning'));
   }
-  if (movedTo && movedTo !== r.to) movedTo = 0;
   const np = canMove ? nextPageOf(r) : null;
   $('#next-page').hidden = !np;
   if (np) {
@@ -1065,9 +1023,7 @@ function updatePlan() {
   }
   $('#rep-summary').textContent = `${r.repeats}× each · linked ${r.link}×${r.gap ? ` · ${r.gap} s pause` : ''}`;
   syncPages(r);
-  renderPageTrack(r);
   updateTodayPage(r);
-  updateContext(r);
   const atEnd = started && r.to >= current.verses.length;
   const end = $('#end-note');
   end.hidden = !(started && r.to >= max);
@@ -1109,7 +1065,6 @@ async function moveOn() {
     toast(`Ayah ${r.from} moved to Revise. It comes back later today.`);
   }
   rememberRange(next);
-  movedTo = next.to;
   updatePlan();
   await startSession({ steps: moveOnSteps(r), gap: r.gap, repeats: r.repeats, link: r.link, title: `ayat ${span(next.from, next.to)}`, range: true, loop: { from: next.from, to: next.to } });
 }
@@ -1231,167 +1186,13 @@ document.addEventListener('click', (e) => {
   try { sel.showPicker(); } catch { sel.focus(); }
 });
 
-// ---------- understand before you memorize (classical tafsir) ----------
-
-let ctxKey = '';     // surah:from-to shown in the context card
-let ctxReq = 0;
-let movedTo = 0;     // the ayah just added by Move on (shown first in the card)
-let ctxData = null;  // { range, data } behind the card, for the tafsir sheet
-
-const ctxHead = (r) => `<h2 class="list-header">Before you memorize · ${r.from === r.to ? `ayah ${r.from}` : `ayat ${span(r.from, r.to)}`}</h2>`;
-const ctxSource = '<p class="list-footer">Classical tafsir: Ibn Kathir (Abridged) and Tazkirul Quran by Maulana Wahiduddin Khan, via Quran.com.</p>';
-
-async function updateContext(r) {
-  const box = $('#ctx');
-  if (!box || !current) return;
-  const key = `${current.num}:${r.from}-${r.to}:${movedTo}`;
-  if (key === ctxKey) return;
-  ctxKey = key;
-  const req = ++ctxReq;
-  const num = current.num;
-  if (!box.firstChild) box.innerHTML = `${ctxHead(r)}<div class="list"><div class="ctx-block">${loading('Loading the tafsir…')}</div></div>`;
-  let data;
-  try {
-    data = await context.forRange(num, current.verses, r.from, r.to);
-  } catch {
-    data = null;
-  }
-  if (req !== ctxReq || current?.num !== num || !$('#ctx')) return;
-  if (!data || !data.available) {
-    box.innerHTML = `${ctxHead(r)}<div class="list"><div class="ctx-block muted">The tafsir couldn’t be loaded. Check your connection; once it has loaded it stays available offline.</div></div>`;
-    return;
-  }
-  ctxData = { range: { from: r.from, to: r.to }, data };
-  box.innerHTML = ctxHead(r) + `<div class="list">${contextRows(r, data)}</div>` + ctxSource;
-  if (current.scrollToCtx) { current.scrollToCtx = false; box.scrollIntoView({ block: 'start' }); scrollBy(0, -60); }
-  requestAnimationFrame(() => {
-    for (const more of box.querySelectorAll('[data-more]')) {
-      const el = more.previousElementSibling;
-      more.hidden = !el || el.scrollHeight <= el.clientHeight + 2;
-    }
-  });
-}
-
-// Sections that cover the same ayat are shown as one step of the flow
-function flowSteps(sections) {
-  const steps = [];
-  sections.forEach((s, i) => {
-    if (!s.title) return;
-    const last = steps[steps.length - 1];
-    if (last && last.from === s.from && last.to === s.to) last.titles.push(s.title);
-    else steps.push({ from: s.from, to: s.to, titles: [s.title], index: i });
-  });
-  return steps;
-}
-
-const clampText = (text, cls = '') => `<p class="ctx-text clamp ${cls}">${esc(text)}</p><button class="link ctx-more" type="button" data-more>More</button>`;
-
-function contextRows(r, data) {
-  const rows = [];
-  if (movedTo && movedTo === r.to) {
-    const v = current.verses[movedTo - 1];
-    const sec = data.sections.find((s) => s.from === movedTo && s.title);
-    rows.push(`<div class="ctx-block ctx-new">
-      <p class="ctx-label">New ayah ${movedTo}</p>
-      ${sec ? `<p class="ctx-section">Starts a new section: ${esc(sec.title)}</p>` : ''}
-      <p class="ctx-text">${esc(v?.translation || '')}</p>
-    </div>`);
-  }
-  const steps = flowSteps(data.sections);
-  if (steps.length) {
-    rows.push(`<div class="ctx-block">
-      <p class="ctx-label">Flow of the passage</p>
-      <ol class="ctx-flow">${steps.map((st) => `
-        <li><button type="button" class="ctx-step" data-sec="${st.index}">
-          <span class="ctx-range">${span(Math.max(st.from, 1), st.to)}</span>
-          <span class="ctx-step-title">${st.titles.map(esc).join('<span class="sep"> · </span>')}</span>
-        </button></li>`).join('')}
-      </ol>
-    </div>`);
-  }
-  if (data.stories.length) {
-    const st = data.stories[0];
-    rows.push(`<div class="ctx-block">
-      <p class="ctx-label">Story and reason for revelation</p>
-      ${st.title ? `<p class="ctx-section">${esc(st.title)} <span class="muted">· ${st.from === st.to ? `ayah ${st.from}` : `ayat ${span(st.from, st.to)}`}</span></p>` : ''}
-      ${clampText(st.text)}
-    </div>`);
-  }
-  if (data.brief.length) {
-    rows.push(`<div class="ctx-block">
-      <p class="ctx-label">In brief <span class="muted">· Tazkirul Quran</span></p>
-      <div class="clamp-box">${data.brief.map((g) => `<p class="ctx-text"><span class="ctx-range">${span(g.from, g.to)}</span> ${esc(g.text)}</p>`).join('')}</div>
-      <button class="link ctx-more" type="button" data-more>More</button>
-    </div>`);
-  }
-  if (data.intro.length) rows.push(`<button class="row chev" type="button" data-read="intro"><span class="row-label">About this surah</span><span class="row-value">Ibn Kathir</span></button>`);
-  if (data.sections.length) rows.push(`<button class="row chev" type="button" data-read="tafsir"><span class="row-label row-action">Read the tafsir</span><span class="row-value">Ibn Kathir</span></button>`);
-  return rows.join('');
-}
-
-function onContextClick(e) {
-  const more = e.target.closest('[data-more]');
-  if (more) {
-    const block = more.closest('.ctx-block');
-    const open = block.classList.toggle('open');
-    more.textContent = open ? 'Less' : 'More';
-    return;
-  }
-  const step = e.target.closest('[data-sec]');
-  if (step) { openTafsir('tafsir', Number(step.dataset.sec)); return; }
-  const read = e.target.closest('[data-read]');
-  if (read) openTafsir(read.dataset.read);
-}
-
-const tafsirDlg = $('#tafsir');
-
-function blocksHtml(blocks) {
-  return blocks.map((b) => (b.type === 'h'
-    ? `<h4>${esc(b.text)}</h4>`
-    : b.arabic ? `<p class="ar tf-ar" lang="ar" dir="rtl">${esc(b.text)}</p>` : `<p>${esc(b.text)}</p>`)).join('');
-}
-
-function openTafsir(which, sectionIndex = -1) {
-  if (!ctxData) return;
-  const { range, data } = ctxData;
-  const name = current.chapter.name_simple;
-  if (which === 'intro') {
-    $('#tafsir-title').textContent = `About ${name}`;
-    $('#tafsir-body').innerHTML = `<p class="muted small">Ibn Kathir (Abridged), via Quran.com</p>${blocksHtml(data.intro)}`;
-  } else {
-    $('#tafsir-title').textContent = `${name} ${span(range.from, range.to)}`;
-    $('#tafsir-body').innerHTML = `<p class="muted small">Ibn Kathir (Abridged), via Quran.com</p>` + data.sections.map((s, i) => `
-      <section class="tf-sec" id="tf-${i}">
-        <h3><span class="ctx-range">${span(s.from, s.to)}</span> ${esc(s.title || (s.from === s.to ? `Ayah ${s.from}` : `Ayat ${span(s.from, s.to)}`))}</h3>
-        ${blocksHtml(s.blocks)}
-      </section>`).join('');
-  }
-  nav.openSheet(tafsirDlg);
-  const target = sectionIndex >= 0 && $(`#tf-${sectionIndex}`);
-  if (target) target.scrollIntoView({ block: 'start' });
-  else tafsirDlg.scrollTop = 0;
-}
-
-// The meaning of one ayah (Saheeh International), with the Ibn Kathir section it opens, if any
-function showMeaningOf(n, el, surah = current?.num, verses = current?.verses) {
-  const v = verses?.[n - 1];
-  if (!el || !v) return;
-  el.dataset.n = String(n);
-  el.innerHTML = `<strong>Ayah ${n}:</strong> ${esc(v.translation)}`;
-  context.sectionOf(surah, verses, n).then((s) => {
-    if (!s || s.from !== n || !s.title || el.dataset.n !== String(n) || !el.isConnected) return;
-    el.insertAdjacentHTML('afterbegin', `<span class="meaning-section">New section: ${esc(s.title)}</span>`);
-  });
-}
-
-// ---------- Mushaf pages: pick by page, today's page, page tracker ----------
+// ---------- Mushaf pages: pick by page, today's page ----------
 
 const maxAyah = () => $('#to').options.length;
 
 function setRange(from, to) {
   $('#from').value = String(from);
   $('#to').value = String(to);
-  movedTo = 0;
   updatePlan();
 }
 
@@ -1433,58 +1234,16 @@ function syncPages(r) {
 
 const todayPart = () => pages.nextToLearn(current.num, store.getMemorizedSet(current.num), maxAyah());
 
-function fmtPages(x) {
-  const whole = Math.floor(x + 0.001), rest = x - whole;
-  const frac = rest < 0.15 ? '' : rest < 0.4 ? '¼' : rest < 0.6 ? '½' : rest < 0.85 ? '¾' : '';
-  const n = rest >= 0.85 ? whole + 1 : whole;
-  return `${n || !frac ? n : ''}${frac}`;
-}
-
+// Today's page: one tap sets the range to the next page of this surah you haven't memorized
 function updateTodayPage(r) {
   const box = $('#today-page-box');
   if (!box) return;
   const part = todayPart();
-  const done = pages.passedToday();
   box.hidden = !part;
-  if (part) {
-    const on = part.from === r.from && part.to === r.to;
-    $('#today-page-value').textContent = on ? `Page ${part.page} · selected` : `Page ${part.page} · ayat ${span(part.from, part.to)}`;
-    $('#today-page').classList.toggle('selected', on);
-  }
-  $('#today-page-note').textContent = done >= 0.15
-    ? `You passed ${fmtPages(done)} ${done > 1.1 ? 'pages' : 'page'} today. Masha’Allah!`
-    : part ? 'The next page you haven’t passed. A page counts when you recite all of it in Test yourself with no mistakes.' : '';
-}
-
-const fmtDay = (d) => (d === pages.today() ? 'today' : new Date(`${d}T12:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }));
-
-// Each page the range touches: its ayat as a bar (green = recited in a test with no mistakes), and whether it counts yet
-function renderPageTrack(r) {
-  const box = $('#page-track');
-  if (!box || !current) return;
-  const list = pages.partsIn(current.num, r.from, r.to);
-  if (!list.length) { box.innerHTML = ''; return; }
-  const num = current.num;
-  const rows = list.slice(0, 4).map((part) => {
-    const st = pages.status(num, part);
-    const segs = [];
-    for (let a = part.from; a <= part.to; a++) {
-      const len = Math.max(8, current.verses[a - 1]?.text.length || 30);
-      const cls = `${pages.isClean(num, a) ? ' clean' : ''}${a >= r.from && a <= r.to ? ' in' : ''}`;
-      segs.push(`<i class="seg${cls}" style="flex-grow:${len}" title="Ayah ${a}"></i>`);
-    }
-    const state = st.passed
-      ? `<span class="pt-state done">${icons.check}Passed ${fmtDay(st.passed)}</span>`
-      : `<span class="pt-state">${st.clean} of ${st.total} recited without mistakes</span>`;
-    return `<div class="pt-page">
-      <div class="pt-head"><span class="pt-title">Page ${part.page}</span><span class="pt-sub">${part.from === part.to ? `ayah ${part.from}` : `ayat ${span(part.from, part.to)}`}</span>${state}</div>
-      <div class="pt-bar" aria-hidden="true">${segs.join('')}</div>
-      ${!st.passed ? `<button type="button" class="link pt-test" data-test-range="${part.from}-${part.to}">${icons.mic}Test page ${part.page}</button>` : ''}
-    </div>`;
-  });
-  box.innerHTML = `<h2 class="list-header">Page progress</h2>
-    <div class="list">${rows.join('')}</div>
-    ${list.length > 4 ? `<p class="list-footer">…and ${list.length - 4} more pages.</p>` : ''}`;
+  if (!part) return;
+  const on = part.from === r.from && part.to === r.to;
+  $('#today-page-value').textContent = on ? `Page ${part.page} · selected` : `Page ${part.page} · ayat ${span(part.from, part.to)}`;
+  $('#today-page').classList.toggle('selected', on);
 }
 
 // "Next page": the page after the range (or the rest of the page the range ends in)
@@ -1511,7 +1270,6 @@ async function moveOnPage() {
   $('#from').value = String(next.from);
   $('#to').value = String(next.to);
   rememberRange(next);
-  movedTo = 0;
   updatePlan();
   await startSession({ steps: rangeSteps(next), gap: r.gap, repeats: r.repeats, link: r.link, title: `page ${np.page}`, range: true, loop: { from: next.from, to: next.to } });
 }
@@ -1604,220 +1362,6 @@ async function rawTimings(r, surah) {
   if (mine) return { timings: mine, source: 'mine' };
   const auto = await api.getBundledTimings(r, surah);
   return { timings: auto, source: auto ? 'auto' : null };
-}
-
-// ---------- test yourself (recitation check) ----------
-
-const displayWords = (v) => v.text.split(/\s+/).filter((t) => t && !/^[۞۩]+$/.test(t));
-
-let testSession = null;
-
-// #/test/N tests the practice range; #/test/N/10-17 tests ayat 10–17 (e.g. "Test page 23")
-async function testView(n, rangeArg) {
-  if (!(n >= 1 && n <= 114)) { location.replace('#/surahs'); return; }
-  view.innerHTML = loading();
-  await ensureChapters();
-  if (player.session) player.stop();
-  const chapter = chapters[n - 1];
-  const m = /^(\d+)-(\d+)$/.exec(rangeArg || '');
-  const plan = m ? { from: Math.max(1, +m[1]), to: Math.min(chapter.verses_count, +m[2]) } : store.getPlan(n) || { from: 1, to: Math.min(5, chapter.verses_count) };
-  const [verses, phon] = await Promise.all([api.getVerses(n), api.getPhonetic(n), pages.load().catch(() => {})]);
-  const range = verses.filter((v) => v.n >= plan.from && v.n <= plan.to);
-  const onPages = pages.partsIn(n, plan.from, plan.to).map((p) => p.page);
-  const pagesLabel = onPages.length > 1 ? ` · pages ${onPages[0]}–${onPages.at(-1)}` : onPages.length ? ` · page ${onPages[0]}` : '';
-
-  const header = `
-    <a href="#/surah/${n}" class="back">${icons.back}<span>${esc(chapter.name_simple)}</span></a>
-    <h1 class="large-title">Test yourself</h1>
-    <p class="muted subtitle">${esc(chapter.name_simple)} · ${plan.from === plan.to ? `ayah ${plan.from}` : `ayat ${plan.from}–${plan.to}`}${pagesLabel}</p>`;
-
-  if (!(await recite.isDownloaded())) {
-    view.innerHTML = `${header}
-      <div class="card explain">
-        <p><strong>Check your recitation on this device</strong></p>
-        <p class="muted">Recite from memory and Hifz listens: each word you get right is revealed, missed or wrong words turn red, and tajweed points are underlined in orange.</p>
-        <p class="muted">This needs a one-time download of ${recite.TOTAL_MB} MB. After that it works offline, and your voice never leaves your phone.</p>
-        <button class="btn primary wide" id="get-model" type="button">Download (${recite.TOTAL_MB} MB)</button>
-        <div class="download-bar" id="dl" hidden><i></i></div>
-      </div>`;
-    $('#get-model').addEventListener('click', async (e) => {
-      e.target.disabled = true;
-      e.target.textContent = 'Downloading…';
-      $('#dl').hidden = false;
-      try {
-        await recite.download((f) => { $('#dl i').style.width = `${Math.round(f * 100)}%`; });
-        route();
-      } catch {
-        toast('The download didn’t finish. Check your connection and try again.');
-        e.target.disabled = false;
-        e.target.textContent = `Download (${recite.TOTAL_MB} MB)`;
-      }
-    });
-    return;
-  }
-
-  view.innerHTML = `${header}
-    <div id="test-summary"></div>
-    <div class="test-legend">
-      <span><i class="dot ok"></i>Correct</span><span><i class="dot taj"></i>Tajweed or pronunciation point</span><span><i class="dot bad"></i>Missed or wrong</span>
-    </div>
-    <div class="t-list" id="t-list">
-      ${range.map((v, i) => `
-        <article class="t-ayah${i === 0 ? ' current' : ''}" data-i="${i}">
-          <p class="ar t-words" lang="ar" dir="rtl">${displayWords(v).map((w, k) => `<span class="w w-pending" data-k="${k}">${esc(w)}</span>`).join(' ')} <span class="ayah-end">${arNum(v.n)}</span></p>
-          <p class="t-meaning" hidden></p>
-          <p class="t-note" hidden></p>
-        </article>`).join('')}
-    </div>
-    <div class="mic-dock">
-      <button class="mic-btn" id="mic" type="button" aria-label="Start reciting">${icons.mic}</button>
-      <div class="mic-row">
-        <span class="mic-status" id="mic-status">Preparing…</span>
-        <button class="hint-chip" id="t-hint" type="button">Meaning</button>
-      </div>
-    </div>`;
-  document.body.classList.add('has-mic');
-
-  const ayat = range.map((v) => ({ ref: ayahRef(phon.ayat[v.n - 1], phon.kinds, phon.rules), verse: v }));
-  const status = (t) => { const el = $('#mic-status'); if (el) el.textContent = t; };
-  const lastNotes = new Map(); // "i:k" → notes, for tap-to-explain
-  let lastResults = null;       // the finished test, so a false alarm can be cleared
-
-  // a hint while reciting: the meaning of the ayah you're on
-  $('#t-hint').addEventListener('click', () => {
-    const art = view.querySelector('.t-ayah.current') || view.querySelector('.t-ayah');
-    if (!art) return;
-    const el = art.querySelector('.t-meaning');
-    showMeaningOf(range[Number(art.dataset.i)].n, el, n, verses);
-    el.hidden = false;
-  });
-
-  try {
-    await recite.initModel();
-    status('Tap the microphone and recite from memory');
-  } catch {
-    status('The speech model couldn’t start on this device.');
-    $('#mic').disabled = true;
-  }
-
-  const paint = (i, words) => {
-    const art = view.querySelector(`.t-ayah[data-i="${i}"]`);
-    if (!art) return;
-    art.querySelectorAll('.w').forEach((el) => {
-      const k = Number(el.dataset.k);
-      const w = words[k];
-      if (!w) return;
-      el.className = `w w-${w.verdict}`;
-      if (w.notes?.length) lastNotes.set(`${i}:${k}`, w.notes); else lastNotes.delete(`${i}:${k}`);
-    });
-  };
-  const setCurrent = (i) => view.querySelectorAll('.t-ayah').forEach((el) => el.classList.toggle('current', Number(el.dataset.i) === i));
-
-
-  $('#t-list').addEventListener('click', (e) => {
-    // "I said this correctly": the speech model can be wrong; you decide, and the result is checked again
-    const accept = e.target.closest('[data-accept]');
-    if (accept && lastResults && !testSession) {
-      const [i, k] = accept.dataset.accept.split(':').map(Number);
-      lastResults[i][k] = { verdict: 'ok', notes: [], accepted: true };
-      lastNotes.delete(`${i}:${k}`);
-      paint(i, lastResults[i]);
-      accept.closest('.t-note').hidden = true;
-      finish(lastResults);
-      return;
-    }
-    const el = e.target.closest('.w');
-    if (!el) return;
-    const art = el.closest('.t-ayah');
-    const key = `${art.dataset.i}:${el.dataset.k}`;
-    const notes = lastNotes.get(key);
-    const note = art.querySelector('.t-note');
-    if (!notes) { note.hidden = true; return; }
-    const w = lastResults?.[Number(art.dataset.i)]?.[Number(el.dataset.k)];
-    const red = !testSession && w && (w.verdict === 'wrong' || w.verdict === 'missed');
-    note.hidden = false;
-    note.innerHTML = `<span class="ar">${esc(el.textContent)}</span> ${notes.map((x) => esc(x.msg)).join(' · ')}`
-      + (red ? ` <button type="button" class="link accept" data-accept="${key}">I said this correctly</button>` : '');
-  });
-
-  const finish = (results) => {
-    lastResults = results;
-    document.body.classList.remove('listening');
-    $('#mic').innerHTML = icons.mic;
-    $('#mic').setAttribute('aria-label', 'Start again');
-    const all = results.flat().filter((w) => w.verdict !== 'pending');
-    const ok = all.filter((w) => w.verdict === 'ok' || w.verdict === 'tajweed').length;
-    const bad = all.filter((w) => w.verdict === 'missed' || w.verdict === 'wrong').length;
-    const taj = all.filter((w) => w.verdict === 'tajweed').length;
-    const weak = results.map((ws, i) => (ws.some((w) => w.verdict === 'missed' || w.verdict === 'wrong') ? range[i].n : null)).filter(Boolean);
-    status('Tap the microphone to try again');
-    // Mushaf pages: a page counts when all of it was recited here with no missed or wrong words
-    let pageNotes = '';
-    if (all.length) activity.mark('test');
-    if (all.length) {
-      const reached = results.map((ws, i) => ({ n: range[i].n, ws })).filter((x) => x.ws.some((w) => w.verdict !== 'pending'));
-      const pg = pages.recordTest(n, reached.map((x) => ({ n: x.n, clean: x.ws.every((w) => w.verdict === 'ok' || w.verdict === 'tajweed') })));
-      const notes = [];
-      if (pg.counted.length) notes.push(`<p class="page-pass">${icons.check}${pg.counted.length > 1 ? `Pages ${pg.counted.map((p) => p.page).join(' and ')} passed` : `Page ${pg.counted[0].page} passed`}. ${pg.counted.length > 1 ? 'They count' : 'It counts'} as memorized.</p>`);
-      for (const p of pg.notYet) {
-        if (pages.status(n, p).passed) continue;
-        if (p.whole) notes.push(`<p class="muted">Page ${p.page}: ${p.slips.length === 1 ? `ayah ${p.slips[0]} had` : `ayat ${p.slips.join(', ')} had`} missed or wrong words. Recite the page again without mistakes to count it. (If a red word was right, tap it and choose “I said this correctly”.)</p>`);
-        else notes.push(`<p class="muted">Page ${p.page} is ayat ${span(p.from, p.to)}; this test covered part of it. <a href="#/test/${n}/${p.from}-${p.to}">Test page ${p.page}</a> to count it.</p>`);
-      }
-      pageNotes = notes.join('');
-    }
-    $('#test-summary').innerHTML = all.length ? `
-      <div class="card summary">
-        <p class="summary-big">${ok} of ${all.length} words</p>
-        <p class="muted">${bad ? `${bad} missed or wrong` : 'No missed words. Masha’Allah!'}${taj ? ` · ${taj} tajweed ${taj === 1 ? 'point' : 'points'}` : ''}</p>
-        ${pageNotes ? `<div class="page-notes">${pageNotes}</div>` : ''}
-        ${weak.length ? `<button class="btn small-btn" id="weak-rev" type="button">Revise ayat ${weak.join(', ')} tomorrow</button>` : ''}
-      </div>` : '';
-    $('#weak-rev')?.addEventListener('click', (e) => {
-      revision.addNew(n, weak);
-      revision.grade(n, Object.fromEntries(weak.map((a) => [a, 'again'])), { maxGap: settings.maxGap });
-      updateDueBadge();
-      e.target.disabled = true;
-      e.target.textContent = 'Added to Revise';
-    });
-    testSession = null;
-    updateWakeLock();
-  };
-
-  $('#mic').addEventListener('click', async () => {
-    if (testSession) { status('Checking…'); finish(await testSession.stop()); return; }
-    // fresh start
-    view.querySelectorAll('.w').forEach((el) => { el.className = 'w w-pending'; });
-    view.querySelectorAll('.t-note, .t-meaning').forEach((el) => { el.hidden = true; });
-    lastNotes.clear();
-    lastResults = null;
-    $('#test-summary').innerHTML = '';
-    setCurrent(0);
-    testSession = new ReciteSession(ayat, {
-      onUpdate: paint,
-      onAyah: (i) => { setCurrent(i + 1); status(i + 1 < ayat.length ? `Listening… ayah ${range[i + 1].n}` : 'Checking…'); },
-      onLevel: (lvl) => { $('#mic')?.style.setProperty('--lvl', lvl.toFixed(2)); },
-      onError: (e) => { console.error('recite error', e && e.stack || e); status('Something went wrong while listening.'); },
-      onDone: finish,
-    });
-    try {
-      await testSession.start();
-      updateWakeLock();
-      document.body.classList.add('listening');
-      $('#mic').innerHTML = icons.stop;
-      $('#mic').setAttribute('aria-label', 'Stop');
-      status(`Listening… ayah ${range[0].n}`);
-    } catch {
-      testSession = null;
-      status('Microphone access is needed. Allow it in your browser settings.');
-    }
-  });
-
-  cleanup = () => {
-    document.body.classList.remove('has-mic', 'listening');
-    if (testSession) { testSession.stop(); testSession = null; }
-    updateWakeLock();
-  };
 }
 
 // ---------- per-ayah timing fixes ----------
@@ -2117,12 +1661,10 @@ async function reviewView() {
 
     <div class="review-tools">
       <button class="btn ghost small-btn" id="hint" type="button">First word</button>
-      <button class="btn ghost small-btn" id="hint-meaning" type="button">Meaning</button>
       <button class="btn ghost small-btn" id="listen" type="button" disabled>${icons.play}<span>Listen</span></button>
       <button class="btn primary small-btn" id="reveal" type="button">Reveal</button>
     </div>
     <p class="hint ar" lang="ar" dir="rtl" id="hint-text" hidden>${esc(firstWord)} …</p>
-    <div class="card meaning-hint" id="meaning-text" hidden></div>
 
     <div class="review-ayat hidden-text" id="review-ayat">
       ${verses.map((v) => `
@@ -2145,26 +1687,12 @@ async function reviewView() {
 
   const box = $('#review-ayat');
   $('#hint').addEventListener('click', () => { $('#hint-text').hidden = false; });
-  $('#hint-meaning').addEventListener('click', async () => {
-    const box = $('#meaning-text');
-    box.hidden = false;
-    const v = verses[0];
-    box.innerHTML = `<p><strong>${p.from === p.to ? `Ayah ${v.n}` : `Starts with ayah ${v.n}`}:</strong> ${esc(v.translation)}</p>`;
-    // the flow of the passage (Ibn Kathir's headings), when the tafsir is at hand
-    try {
-      const all = await api.getVerses(p.surah);
-      const data = await context.forRange(p.surah, all, p.from, p.to);
-      const steps = flowSteps(data.sections);
-      if (steps.length && box.isConnected) box.insertAdjacentHTML('beforeend', `<p class="ctx-label">Flow</p><ol class="ctx-flow plain">${steps.map((st) => `<li><span class="ctx-range">${span(st.from, st.to)}</span> <span>${st.titles.map(esc).join(' · ')}</span></li>`).join('')}</ol>`);
-    } catch { /* offline: the translation is enough */ }
-  });
   $('#reveal').addEventListener('click', () => {
     box.classList.remove('hidden-text');
     for (const b of box.querySelectorAll('.review-ayah')) b.disabled = false;
     $('#reveal').hidden = true;
     $('#hint').hidden = true;
     $('#hint-text').hidden = true;
-    $('#hint-meaning').hidden = true;
     $('#review-help').textContent = 'Check what you recited.';
     $('#grade').hidden = false;
   });
@@ -2291,7 +1819,7 @@ async function progressView() {
 
 let wakeLock = null;
 let wakeBusy = false;
-const wantAwake = () => settings.keepAwake && document.visibilityState === 'visible' && ((player.session && !player.paused) || !!testSession);
+const wantAwake = () => settings.keepAwake && document.visibilityState === 'visible' && !!player.session && !player.paused;
 
 async function updateWakeLock() {
   if (!('wakeLock' in navigator) || wakeBusy) return;
@@ -2532,7 +2060,6 @@ async function moveOnPlaying() {
   if (onPage) {   // the page showed another range: it now shows the one playing
     $('#from').value = String(next.from);
     $('#to').value = String(next.to);
-    movedTo = next.to;
     updatePlan();
   }
 }
@@ -2552,7 +2079,7 @@ bar.addEventListener('click', (e) => {
 
 // ---------- settings ----------
 
-const APP_VERSION = '2026.12.12-1';
+const APP_VERSION = '2026.12.17-1';
 
 const selectRow = (name, label, options, value) => `
   <label class="row">
@@ -2584,13 +2111,7 @@ function settingsView() {
         ${selectRow('speed', 'Speed', [['0.75', '0.75×'], ['0.9', '0.9×'], ['1', 'Normal'], ['1.15', '1.15×'], ['1.25', '1.25×']], settings.speed)}
         ${switchRow('keepAwake', 'Keep screen on', settings.keepAwake)}
       </div>
-      <p class="list-footer">“Keep screen on” stops the phone from going to sleep while a session is playing or Test yourself is listening. If you lock the phone, the recitation keeps playing, but Test yourself can’t listen with the screen off.</p>
-
-      <h2 class="list-header">Goal</h2>
-      <div class="list">
-        ${selectRow('dailyPages', 'Daily goal', [[0.5, '½ page'], [1, '1 page'], [2, '2 pages'], [3, '3 pages']], settings.dailyPages)}
-      </div>
-      <p class="list-footer">Shown on Today. A page counts when you recite all of it in Test yourself with no mistakes.</p>
+      <p class="list-footer">“Keep screen on” stops the phone from going to sleep while a session is playing. If you lock the phone, the recitation keeps playing.</p>
 
       <h2 class="list-header">Revise</h2>
       <div class="list">
@@ -2598,13 +2119,6 @@ function settingsView() {
         ${selectRow('maxGap', 'Longest gap', [7, 14, 21, 30, 45].map((v) => [v, `${v} days`]), settings.maxGap)}
       </div>
       <p class="list-footer">Every ayah in Revise comes back at least once within the longest gap.</p>
-
-      <h2 class="list-header">Recitation check</h2>
-      <div class="list">
-        <div class="row"><span class="row-label">Speech model</span><span class="row-value" id="model-state">Checking…</span></div>
-        <button type="button" class="row row-action" id="model-remove" hidden>Remove download</button>
-      </div>
-      <p class="list-footer">Used by “Test yourself”. Runs on this device; your voice is never uploaded.</p>
 
       <h2 class="list-header">Your data</h2>
       <div class="list">
@@ -2621,18 +2135,6 @@ function settingsView() {
     </form>`;
 
   const form = $('#settings-form');
-  recite.isDownloaded().then((ok) => {
-    const st = $('#model-state');
-    if (!st) return;
-    st.textContent = ok ? `Downloaded (${recite.TOTAL_MB} MB)` : 'Not downloaded';
-    $('#model-remove').hidden = !ok;
-  });
-  $('#model-remove').addEventListener('click', async () => {
-    await recite.remove();
-    $('#model-state').textContent = 'Not downloaded';
-    $('#model-remove').hidden = true;
-    toast('Speech model removed.');
-  });
   form.addEventListener('change', (e) => {
     if (e.target.id === 'import') return;
     saveSettings({
@@ -2641,7 +2143,6 @@ function settingsView() {
       tajweed: form.tajweed.checked,
       autoscroll: form.autoscroll.checked,
       keepAwake: form.keepAwake.checked,
-      dailyPages: Number(form.dailyPages.value),
       speed: Number(form.speed.value),
       reviewCap: Number(form.reviewCap.value),
       maxGap: Number(form.maxGap.value),

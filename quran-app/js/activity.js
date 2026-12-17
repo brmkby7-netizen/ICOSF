@@ -1,4 +1,4 @@
-// Days you practised: { "YYYY-MM-DD": { practice, revise, test } }, for the streak and the week on Home.
+// Days you practised: { "YYYY-MM-DD": { practice, revise } }, for the streak and the week on Today.
 import * as store from './storage.js';
 import { today } from './pages.js';
 
@@ -16,7 +16,6 @@ export function mark(kind) {
 }
 
 const dayOf = (offset) => today(new Date(Date.now() - offset * DAY));
-export const activeOn = (d) => !!store.getActivity()[d];
 
 // Days in a row with practice, revision or a test. Today not done yet doesn't break it.
 export function streak() {
