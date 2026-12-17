@@ -552,6 +552,13 @@ async function surahView(n, at) {
   const ma = /^a(\d+)(?:-(\d+))?$/.exec(at || ''), mp = /^p(\d+)$/.exec(at || '');
   if (ma) { const a = Math.min(Number(ma[1]), verses.length); current.initial = { from: a, to: Math.min(ma[2] ? Math.max(a, Number(ma[2])) : a + 4, verses.length) }; }
   if (mp) { const part = pages.partOf(n, Number(mp[1])); if (part) current.initial = { from: part.from, to: part.to }; }
+  // A link to a range (a34-41, p50) sets this surah's range, and the address becomes the surah's own:
+  // coming back here (Back from the session screen) then shows the range as it is now, after any
+  // Move on, instead of the link's range again.
+  if (ma || mp) {
+    if (current.initial) store.setPlan(n, current.initial);
+    nav.replaceTop(`#/surah/${n}`);
+  }
   current.autoplay = at === 'play';
   store.addRecent(n);
   renderSurah();
@@ -973,23 +980,29 @@ async function sessionView(n) {
 
   let shown = '';
   let lit = null;
-  let followAfter = 0;
+  let followAfter = 0;   // until then the screen leaves the scrolling to you
+  let behind = false;    // the highlighted ayah may be out of view: bring it in once you stop scrolling
 
-  const light = (a) => {
-    if (a === lit) return;
-    $('#session-text .ayah.playing')?.classList.remove('playing');
-    lit = a;
-    const el = a == null ? null : document.getElementById(`s${a}`);
+  // keep the highlighted ayah between the nav bar and the player
+  const follow = () => {
+    const el = lit == null ? null : document.getElementById(`s${lit}`);
+    behind = false;
     if (!el) return;
-    el.classList.add('playing');
-    if (Date.now() < followAfter || document.hidden) return;
-    // keep it between the nav bar and the player
+    if (document.hidden || Date.now() < followAfter) { behind = true; return; }
     const top = navbar.getBoundingClientRect().bottom + 8;
     const bottom = (bar.hidden ? document.querySelector('.tabbar').getBoundingClientRect().top : bar.firstElementChild?.getBoundingClientRect().top ?? innerHeight) - 8;
     const r = el.getBoundingClientRect();
     if (r.top >= top && r.bottom <= bottom) return;
     const by = r.height > bottom - top ? r.top - top : r.top - top - (bottom - top - r.height) / 2;
     scrollBy({ top: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
+
+  const light = (a) => {
+    if (a === lit) { if (behind) follow(); return; }
+    $('#session-text .ayah.playing')?.classList.remove('playing');
+    lit = a;
+    document.getElementById(`s${a}`)?.classList.add('playing');
+    follow();
   };
 
   const draw = () => {
@@ -1003,6 +1016,7 @@ async function sessionView(n) {
     if (!loop) light(null);
     const key = `${r.from}-${r.to}`;
     if (key === shown) return;
+    if (shown && loop) followAfter = 0;   // Move on: straight to the new ayah, even just after a scroll
     shown = key;
     lit = null;
     const basmala = r.from === 1 && chapter.bismillah_pre ? `<p class="ar basmala" lang="ar" dir="rtl">${BASMALA}</p>` : '';
@@ -1022,16 +1036,25 @@ async function sessionView(n) {
     if (at != null) light(at);
   });
   const offState = player.onState(draw);
-  const userScrolled = () => { followAfter = Date.now() + FOLLOW_PAUSE; };
+  const userScrolled = () => { followAfter = Date.now() + FOLLOW_PAUSE; behind = true; };
   const onKey = (e) => { if (/^(PageUp|PageDown|ArrowUp|ArrowDown|Home|End| )$/.test(e.key)) userScrolled(); };
+  // a finger counts as scrolling once it has moved a little: a tap (on Move on, say) often moves a pixel or two
+  let touchY = null;
+  const onTouchStart = (e) => { touchY = e.touches[0]?.clientY ?? null; };
+  const onTouchMove = (e) => {
+    const y = e.touches[0]?.clientY;
+    if (touchY != null && y != null && Math.abs(y - touchY) > 10) userScrolled();
+  };
   addEventListener('wheel', userScrolled, { passive: true });
-  addEventListener('touchmove', userScrolled, { passive: true });
+  addEventListener('touchstart', onTouchStart, { passive: true });
+  addEventListener('touchmove', onTouchMove, { passive: true });
   addEventListener('keydown', onKey);
   cleanup = () => {
     offTime();
     offState();
     removeEventListener('wheel', userScrolled);
-    removeEventListener('touchmove', userScrolled);
+    removeEventListener('touchstart', onTouchStart);
+    removeEventListener('touchmove', onTouchMove);
     removeEventListener('keydown', onKey);
   };
 
@@ -1907,7 +1930,7 @@ bar.addEventListener('click', (e) => {
 
 // ---------- settings ----------
 
-const APP_VERSION = '2026.12.17-3';
+const APP_VERSION = '2026.12.17-4';
 
 const selectRow = (name, label, options, value) => `
   <label class="row">

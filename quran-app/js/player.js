@@ -255,6 +255,9 @@ export class Player {
     if (a.paused || Math.abs(a.currentTime * 1000 - startMs) > 120) {
       a.muted = true;
       await this._seek(startMs / 1000);
+      // a jump that hasn't landed (slow on a phone, far into a long recording) mustn't play on from where
+      // the last step was: try once more
+      if (token === this.token && Math.abs(a.currentTime * 1000 - startMs) > 500) await this._seek(startMs / 1000);
     }
     if (token !== this.token) return false;
     // never let the file run to its end inside a session: an ended element stops like a paused one
