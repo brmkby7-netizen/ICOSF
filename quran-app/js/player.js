@@ -27,6 +27,7 @@ export class Player {
     this.rate = 1;
     this.token = 0;
     this.stateListeners = new Set();
+    this.timeListeners = new Set();
 
     this.audio.addEventListener('error', () => {
       if (!this.session || !this.audio.src) return;
@@ -46,6 +47,7 @@ export class Player {
   }
 
   onState(fn) { this.stateListeners.add(fn); return () => this.stateListeners.delete(fn); }
+  onTime(fn) { this.timeListeners.add(fn); return () => this.timeListeners.delete(fn); }
 
   // Call inside a tap that will start playback later (after loading): a phone only lets audio start
   // from a tap, so the element plays a moment of silence now and may play the recitation afterwards.
@@ -93,7 +95,13 @@ export class Player {
   }
 
   _emitTime() {
-    if (this.session) this._tick?.();
+    if (!this.session) return;
+    // while muted (a jump or a gap) the position isn't the ayah being recited
+    if (!this.gapping && !this.audio.muted) {
+      const t = this.audio.currentTime * 1000;
+      for (const fn of this.timeListeners) fn(t, this.session);
+    }
+    this._tick?.();
   }
 
   // pause the element ourselves (so the 'pause' listener knows it wasn't the system)

@@ -1,5 +1,6 @@
-// Data sources: Quran.com (text, tajweed) and mp3quran.net (audio + ayah timings).
+// Data sources: Quran.com (text, tajweed, translation) and mp3quran.net (audio + ayah timings).
 const QURAN = 'https://api.quran.com/api/v4';
+const TRANSLATION_ID = 20; // Saheeh International
 const MP3 = 'https://mp3quran.net/api/v3';
 const AUDIO_CACHE = 'qm-audio';
 
@@ -230,6 +231,17 @@ export async function getVerses(surah) {
       html: markup ? tajweedHtml(text, markup) : escape(text),
     };
   });
+}
+
+// The English translation of a surah, one string per ayah (index 0 is ayah 1)
+const decoder = document.createElement('textarea');
+function cleanTranslation(html) {
+  decoder.innerHTML = String(html || '').replace(/<sup[^>]*>.*?<\/sup>/gi, '').replace(/<[^>]+>/g, '');
+  return decoder.value.replace(/\s+/g, ' ').trim();
+}
+export async function getTranslation(surah) {
+  const data = await getJson(`${QURAN}/quran/translations/${TRANSLATION_ID}?chapter_number=${surah}`);
+  return data.translations.map((t) => cleanTranslation(t.text));
 }
 
 // [{ juz, ranges: { [surah]: [from, to] }, count }]

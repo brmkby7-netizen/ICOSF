@@ -22,6 +22,7 @@ A small installable web app (PWA) for memorizing the Quran ayah by ayah. You can
   - **From page / To page**, next to From ayah / To ayah: pick whole pages and the ayat follow.
   - **Next page**, next to Move on: on to the following page (or the rest of the page the range ends in), built up ayah by ayah, then on repeat; the ayat you leave go to Revise.
   - Pages that hold the end of one surah and the start of the next are handled one surah at a time.
+- **The session screen**: Start (and Move on or Next page on the surah page) opens a page with the ayat of the range, each with the English translation (Saheeh International) under the Arabic. The ayah being recited is highlighted and kept in view; if you scroll, it leaves the scrolling to you for a few seconds. The player stays open at the bottom with Move on; when the range moves on, the page shows the new range. After Stop, Start plays the range again. Tapping the player's title on any tab opens this page.
 - **Move on**: when you're ready, the range slides forward by one ayah without starting over. You read the new ayah (6) ×3, then the new range (2–6) together, on repeat until you move on again. Move on is always on the player bar while a range plays, on every tab, so you can read the Mushaf or check Today and still move on. The range is saved per surah, so you can pick up another day. There's an optional pause after each repeat so you can recite.
 - **Revise** (spaced repetition): when Move on drops an ayah from the range, it joins Revise automatically. It comes back later that day, the next morning, then after 2, 3 and 7 days, then roughly doubling, but never longer than a maximum gap (30 days by default). The Revise tab lists due passages, long-term ones first, up to a daily limit, and says when you're behind. Each review: recite from memory (with an optional first-word hint or Listen), reveal, tap any ayah you slipped on (it comes back tomorrow), then grade Forgot / Hard / Good / Easy. Progress shows ayat in Revise and weak spots.
 - **Reciters**: every mp3quran.net Hafs recording with published ayah timings (about 100, including Alafasy, Al-Sudais, Al-Shuraim, Al-Husary, Al-Minshawi, Abdul Basit, Al-Ghamdi, Al-Ajmi, Al-Dosari, Maher Al-Muaiqly) loops ayat straight away. The list is loaded live, with well-known reciters grouped first. Tap **Reciter** to open the list and search by name in English or Arabic. The search forgives the different ways names are spelled ("Sudais" finds Alsudaes, "Alafasy" finds Alafasi, "Muaiqly" finds Al Meaqli, "السديس" or "عبد الباسط" work too); press Enter to pick the top match. Tap the ☆ next to a reciter to make them a favorite: favorites are listed first in the sheet, come first among equal search matches, and appear as chips under the Reciter row so you can switch with one tap. You can change reciter while a session is playing: it carries on from the start of the current step with the new reciter's audio and timings (and stays paused if it was paused). If the new reciter can't play that range, playback stops and the app says why. Details for the original two:
@@ -30,7 +31,7 @@ A small installable web app (PWA) for memorizing the Quran ayah by ayah. You can
 - **Uthmani script** in the KFGQPC Uthmanic Script Hafs font (the Madinah Mushaf font), with tajweed colors (they can be turned off in Settings).
 - **Progress**: ayat in Revise, weak spots, and totals by surah and by juz of the ayat marked as memorized (marks saved by an earlier version of the app or restored from a backup; the app no longer adds new ones).
 - **Offline**: the app itself, plus any Quran text and timings you've already opened, are cached for offline use. You can also save a surah's audio for offline playback.
-- **The player follows you**: on a surah page, before anything plays, a bar at the bottom shows your range with a play button (tap the range to change it); it steps aside while the page's own Start button is in view. While you listen, it tucks into a small pill after a moment so the text has the room. Scrolling, tapping the pill or pausing brings the whole bar back (with Move on), and it tucks again when you stop scrolling. With a mouse, it stays open while the pointer is over it; with the keyboard, while it has focus.
+- **The player follows you**: on a surah page, before anything plays, a bar at the bottom shows your range with a play button (tap the range to change it); it steps aside while the page's own Start button is in view. While you listen, it tucks into a small pill after a moment so the page has the room (on the session screen it stays open). Scrolling, tapping the pill or pausing brings the whole bar back (with Move on), and it tucks again when you stop scrolling. With a mouse, it stays open while the pointer is over it; with the keyboard, while it has focus.
 - **Apple-style interface**: the system font, large titles that collapse into a translucent top bar, a bottom tab bar (Today, Memorize, Read, Revise), grouped inset lists, iOS switches, a floating mini player and bottom sheets.
   - **Accessible**: all text meets WCAG AA contrast (4.5:1) in light and dark mode (secondary text, the green tint and red text are a step deeper than iOS's defaults for that reason); every control has a tap area of at least 44×44 points; visible focus rings; reduced motion respected.
   - **One clear path on the surah page**: choose what (Today's page, or the range *By ayah* / *By page*), how (Repetition, folded into one summary row), then go: one primary button (Start), with Move on and Next page side by side.
@@ -53,7 +54,7 @@ Opening `index.html` directly from disk won't work, because ES modules and the s
 
 | What | Source |
 | --- | --- |
-| Surah list, KFGQPC-encoded text (`qpc_hafs`), tajweed markup, juz boundaries | `api.quran.com/api/v4` |
+| Surah list, KFGQPC-encoded text (`qpc_hafs`), tajweed markup, translation (Saheeh International, loaded on the session screen), juz boundaries | `api.quran.com/api/v4` |
 | Recitation audio (whole-surah MP3s) | `cdn.mp3quran.net` |
 | Reciter surah lists, Idris Abkar ayah timings | `mp3quran.net/api/v3` |
 | Madinah Mushaf page of every ayah | `data/pages.json` (from Quran.com's page numbers) |
@@ -65,7 +66,7 @@ The audio is one MP3 per surah. Ayah segments are played by seeking to each ayah
 ```
 index.html            app shell and settings dialog
 css/styles.css        design tokens (light/dark) and layout
-js/app.js             router and views: surah list, surah/practice, marking, progress
+js/app.js             router and views: surah list, surah/practice, session screen, marking, progress
 js/player.js          segment player and practice sessions (cumulative / single ayah / whole surah)
 js/marker.js          tap-to-mark ayah timings
 js/revision.js        revision scheduler (spaced repetition) and today's plan

@@ -29,6 +29,7 @@
   --danger: #d70015;                 /* red text (destructive links) at 4.5:1+ */
   --orange: #ff9500;
   --blue: #007aff;
+  --highlight: rgba(255, 204, 0, 0.16);
   --bar: rgba(249, 249, 249, 0.82);
   --bar-line: rgba(0, 0, 0, 0.18);
   --shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
@@ -72,6 +73,7 @@
     --danger: #ff6961;
     --orange: #ff9f0a;
     --blue: #0a84ff;
+    --highlight: rgba(255, 214, 10, 0.14);
     --bar: rgba(22, 22, 24, 0.8);
     --bar-line: rgba(255, 255, 255, 0.12);
     --shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
@@ -103,6 +105,7 @@
     --danger: #ff6961;
   --orange: #ff9f0a;
   --blue: #0a84ff;
+  --highlight: rgba(255, 214, 10, 0.14);
   --bar: rgba(22, 22, 24, 0.8);
   --bar-line: rgba(255, 255, 255, 0.12);
   --shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
@@ -579,6 +582,37 @@ select { border-radius: 10px; }
   animation: spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- the session screen: the range's ayat with their translation ---------- */
+
+.session-start { margin: 0 0 16px; }
+.basmala { text-align: center; font-size: 26px; margin: 0 0 8px; line-height: 2; }
+.ayat { background: var(--card); border-radius: var(--r-card); overflow: hidden; }
+.ayah {
+  position: relative;
+  padding: 10px 16px 16px;
+  scroll-margin: 100px;
+  transition: background-color 0.3s;
+}
+.ayah + .ayah::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  height: 0.5px;
+  background: var(--line);
+}
+.ayah.playing { background: var(--highlight); }
+.ayah.playing + .ayah::before, .ayah.playing::before { opacity: 0; }
+.ayah .ayah-num { float: left; margin-top: 6px; }
+.ayah-text {
+  font-size: clamp(1.65rem, 5.6vw, 2.1rem);
+  line-height: 2.2;
+  margin: 0;
+  text-align: right;
+}
+.tr { margin: 6px 0 0; color: var(--muted); font-size: 15px; line-height: 21px; }
 
 /* ---------- ayah numbers and end markers ---------- */
 
@@ -1312,13 +1346,13 @@ kbd { font: 13px var(--font); padding: 1px 6px; border-radius: 5px; background: 
 }
 
 /* side by side when there's room: two cards in view, three tile columns, two facing pages in the
-   reader; the surah page stays one comfortable column */
+   reader; the surah page and the session screen stay one comfortable column */
 @media (orientation: landscape) and (min-width: 760px), (min-width: 1100px) {
   .container { max-width: 1180px; }
   .session { flex-basis: calc(50% - 6px); }
   .home-bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; margin-top: 18px; }
   .home-bottom > * { margin-top: 0; }
-  .surah-page { max-width: 680px; margin: 0 auto; }
+  .surah-page, .session-page { max-width: 680px; margin: 0 auto; }
   .mushaf-text { font-size: calc(clamp(1.35rem, 2.3vw, 1.9rem) * var(--reader-scale, 1)); }
 }
 @media (min-width: 1100px) {

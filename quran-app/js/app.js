@@ -64,7 +64,7 @@ const progressBar = (p) => `<span class="bar" role="progressbar" aria-valuenow="
 
 // ---------- router ----------
 
-const PAGES = new Set(['', 'surahs', 'surah', 'read', 'mark', 'revise', 'today', 'review', 'progress', 'settings']);
+const PAGES = new Set(['', 'surahs', 'surah', 'session', 'read', 'mark', 'revise', 'today', 'review', 'progress', 'settings']);
 
 // One page at a time: if the address changes while a page is still loading, the newer address is shown
 // once it finishes (otherwise a slow page could finish last and cover the one you asked for).
@@ -102,6 +102,7 @@ async function routeOnce() {
     }
     else if (page === 'review') await reviewView();
     else if (page === 'surah') await surahView(Number(arg), arg2);
+    else if (page === 'session') await sessionView(Number(arg));
     else if (page === 'mark') await markView(Number(arg));
     else if (page === 'progress') await progressView();
     else await homeView();
@@ -111,6 +112,11 @@ async function routeOnce() {
   }
   setupNav();
   renderBar();
+  // the bar stays open on the session screen; anywhere else it tucks a moment after playback
+  if (player.session && !player.paused) {
+    if ($('.session-page')) { clearTimeout(tuckTimer); tuckTimer = 0; setTucked(false); }
+    else if (!tuckTimer && !bar.classList.contains('tucked')) scheduleTuck();
+  }
 }
 
 // Every change of address: work out the tab and stack, show the page, put it where it was left
@@ -647,7 +653,7 @@ function renderSurah() {
     if (!part) return;
     setRange(part.from, part.to);
   });
-  $('#next-page').addEventListener('click', moveOnPage);
+  $('#next-page').addEventListener('click', () => playAndOpen(moveOnPage));
   $('#range-mode').addEventListener('click', (e) => {
     const b = e.target.closest('[data-mode]');
     if (!b || b.dataset.mode === settings.rangeMode) return;
@@ -659,8 +665,8 @@ function renderSurah() {
     $('#rep-toggle').setAttribute('aria-expanded', String(open));
     for (const row of document.querySelectorAll('.rep-row')) row.hidden = !open;
   });
-  $('#start').addEventListener('click', startRange);
-  $('#move-on').addEventListener('click', moveOn);
+  $('#start').addEventListener('click', () => playAndOpen(startRange));
+  $('#move-on').addEventListener('click', () => playAndOpen(moveOn));
 
   loadAudioState();
 }
@@ -736,7 +742,11 @@ async function loadAudioState() {
   fillPageSelects(marked);
   updatePlan();
   // the Today card's play button: start the range as soon as it can play (audio was unlocked by that tap)
-  if (current.autoplay) { current.autoplay = false; startRange(); }
+  if (current.autoplay) {
+    current.autoplay = false;
+    nav.replaceTop(`#/surah/${num}`);   // so Back to this page doesn't start it again
+    playAndOpen(startRange);
+  }
   return true;
 }
 
@@ -903,6 +913,147 @@ async function moveOn() {
   rememberRange(next);
   updatePlan();
   await startSession({ steps: moveOnSteps(r), gap: r.gap, repeats: r.repeats, link: r.link, title: `ayat ${span(next.from, next.to)}`, range: true, loop: { from: next.from, to: next.to } });
+}
+
+// ---------- the session screen: the range that's playing, with its text and translation ----------
+// Start, Move on and Next page on the surah page open it. The player bar stays open below it, and the
+// ayah being recited is highlighted and kept in view (unless you've just scrolled yourself).
+
+// Start (or Move on, Next page) on the surah page, then open the session screen once the range plays
+async function playAndOpen(start) {
+  await start();
+  const n = current?.num;
+  if (n && player.session?.meta.surah === n && player.session.meta.loop && new RegExp(`^#/surah/${n}(/|$)`).test(location.hash)) {
+    location.hash = `#/session/${n}`;
+  }
+}
+
+const FOLLOW_PAUSE = 4000;   // after you scroll, the screen leaves the scrolling to you for this long
+
+const sessionAyah = (v, tr) => `
+  <article class="ayah" id="s${v.n}" data-n="${v.n}">
+    <span class="ayah-num">${v.n}</span>
+    <p class="ar ayah-text" lang="ar" dir="rtl">${v.html} <span class="ayah-end">${arNum(v.n)}</span></p>
+    ${tr ? `<p class="tr">${esc(tr)}</p>` : ''}
+  </article>`;
+
+async function sessionView(n) {
+  if (!(n >= 1 && n <= 114)) { location.replace('#/surahs'); return; }
+  view.innerHTML = loading();
+  await ensureChapters();
+  const chapter = chapters[n - 1];
+  const [verses, translation] = await Promise.all([api.getVerses(n), api.getTranslation(n).catch(() => null), api.getReciters()]);
+  if (current?.num !== n) current = { num: n, chapter, verses, timings: null, audioUrl: null, initial: null };
+
+  // the range playing, or (when nothing of this surah plays) the one saved for it
+  const playing = () => {
+    const s = player.session;
+    return s && s.meta.surah === n && s.meta.loop ? s.meta.loop : null;
+  };
+  const planned = () => {
+    const p = store.getPlan(n);
+    const from = Math.min(p ? p.from : 1, verses.length);
+    return { from, to: Math.min(Math.max(p ? p.to : from + 4, from), verses.length) };
+  };
+
+  view.innerHTML = `
+    <a href="#/surah/${n}" class="back">${icons.back}<span>${esc(chapter.name_simple)}</span></a>
+    <div class="session-page">
+      <header class="surah-head">
+        <p class="ar surah-title-ar" lang="ar" dir="rtl">${esc(chapter.name_arabic)}</p>
+        <h1>${esc(chapter.name_simple)}</h1>
+        <p class="muted" id="session-sub"></p>
+      </header>
+      <div class="session-start" id="session-idle" hidden>
+        <button class="btn primary wide" id="session-start" type="button">${icons.play}<span id="session-start-label">Start</span></button>
+      </div>
+      <div id="session-text"></div>
+      ${translation ? '' : '<p class="list-footer">The translation couldn’t be loaded. Check your connection and open this page again.</p>'}
+    </div>`;
+
+  let shown = '';
+  let lit = null;
+  let followAfter = 0;
+
+  const light = (a) => {
+    if (a === lit) return;
+    $('#session-text .ayah.playing')?.classList.remove('playing');
+    lit = a;
+    const el = a == null ? null : document.getElementById(`s${a}`);
+    if (!el) return;
+    el.classList.add('playing');
+    if (Date.now() < followAfter || document.hidden) return;
+    // keep it between the nav bar and the player
+    const top = navbar.getBoundingClientRect().bottom + 8;
+    const bottom = (bar.hidden ? document.querySelector('.tabbar').getBoundingClientRect().top : bar.firstElementChild?.getBoundingClientRect().top ?? innerHeight) - 8;
+    const r = el.getBoundingClientRect();
+    if (r.top >= top && r.bottom <= bottom) return;
+    const by = r.height > bottom - top ? r.top - top : r.top - top - (bottom - top - r.height) / 2;
+    scrollBy({ top: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
+
+  const draw = () => {
+    if (!$('#session-text')) return;
+    const loop = playing();
+    const r = loop || planned();
+    const reciter = loop ? player.session.meta.reciter : api.reciterLabel(api.reciter(settings.reciter));
+    $('#session-sub').textContent = `Ayat ${span(r.from, r.to)} · ${reciter}`;
+    $('#session-idle').hidden = !!loop;
+    $('#session-start-label').textContent = `Start ayat ${span(r.from, r.to)}`;
+    if (!loop) light(null);
+    const key = `${r.from}-${r.to}`;
+    if (key === shown) return;
+    shown = key;
+    lit = null;
+    const basmala = r.from === 1 && chapter.bismillah_pre ? `<p class="ar basmala" lang="ar" dir="rtl">${BASMALA}</p>` : '';
+    $('#session-text').innerHTML = `${basmala}<div class="ayat${settings.tajweed ? '' : ' no-tajweed'}">${verses.slice(r.from - 1, r.to).map((v) => sessionAyah(v, translation?.[v.n - 1])).join('')}</div>`;
+  };
+  draw();
+
+  // the ayah being recited (not during a gap: the position then isn't an ayah being recited)
+  const offTime = player.onTime((t, session) => {
+    const step = session.steps[session.i];
+    if (session.meta.surah !== n || !session.meta.loop || !step || step.kind === 'full') return;
+    let at = null;
+    for (let k = step.from; k <= step.to; k++) {
+      const seg = session.timings?.[k];
+      if (seg && t >= seg.start - 50 && t < seg.end) { at = k; break; }
+    }
+    if (at != null) light(at);
+  });
+  const offState = player.onState(draw);
+  const userScrolled = () => { followAfter = Date.now() + FOLLOW_PAUSE; };
+  const onKey = (e) => { if (/^(PageUp|PageDown|ArrowUp|ArrowDown|Home|End| )$/.test(e.key)) userScrolled(); };
+  addEventListener('wheel', userScrolled, { passive: true });
+  addEventListener('touchmove', userScrolled, { passive: true });
+  addEventListener('keydown', onKey);
+  cleanup = () => {
+    offTime();
+    offState();
+    removeEventListener('wheel', userScrolled);
+    removeEventListener('touchmove', userScrolled);
+    removeEventListener('keydown', onKey);
+  };
+
+  // Start again after Stop (or a range saved earlier): the saved range with your repetition settings
+  $('#session-start').addEventListener('click', async () => {
+    player.unlock();
+    const r = planned();
+    const rec = api.reciter(settings.reciter);
+    let timings = null;
+    try {
+      current.audioUrl = api.audioUrl(rec, n);
+      if (await api.isAvailable(rec, n)) timings = store.withFixes(rec.id, n, (await rawTimings(rec, n)).timings);
+    } catch { /* handled below */ }
+    if (current?.num !== n || !$('#session-start')) return;
+    current.timings = timings;
+    if (!timings?.[r.from] || !timings?.[r.to]) {
+      toast(`${api.reciterLabel(rec)} can’t play ayat ${span(r.from, r.to)} yet. Open ${chapter.name_simple} to choose another reciter or range.`, 5000);
+      return;
+    }
+    const opts = { from: r.from, to: r.to, repeats: settings.repeats, link: settings.linkRepeats };
+    await startSession({ steps: rangeSteps(opts), gap: settings.gap, repeats: opts.repeats, link: opts.link, title: `ayat ${span(r.from, r.to)}`, range: true, loop: { from: r.from, to: r.to } });
+  });
 }
 
 // ---------- reciter picker (searchable) ----------
@@ -1526,9 +1677,10 @@ document.addEventListener('visibilitychange', updateWakeLock);
 // One bar at the bottom, on every tab:
 // - Before anything plays, on a surah page: a docked bar that starts the range. It steps away while
 //   the page's own Start button is in view, so there's never two of them.
-// - While a session plays, it tucks into a small pill a moment after playback starts, so the text
+// - While a session plays, it tucks into a small pill a moment after playback starts, so the page
 //   has the room. Scrolling, tapping the pill or pausing brings the whole bar back, with Move on
-//   whenever the range can still move forward (from any tab).
+//   whenever the range can still move forward (from any tab). On the session screen it stays open.
+//   Its title opens the session screen.
 
 const TUCK_AFTER = 2500;
 let barHtml = '';
@@ -1585,6 +1737,7 @@ function hideBar() {
   bar.innerHTML = '';
   barHtml = '';
   bar.classList.remove('away', 'tucked');
+  barHovered = false;
   document.body.classList.remove('has-player');
 }
 
@@ -1609,7 +1762,7 @@ function playerHtml(s) {
     <div class="player-full">
       <div class="player-inner">
         <div class="player-info">
-          <a href="#/surah/${s.meta.surah}" class="player-title">${esc(s.meta.surahName)}<span class="wide-only"> · ${esc(s.meta.reciter)}</span></a>
+          <a href="${s.meta.loop ? `#/session/${s.meta.surah}` : `#/surah/${s.meta.surah}`}" class="player-title">${esc(s.meta.surahName)}<span class="wide-only"> · ${esc(s.meta.reciter)}</span></a>
           <span class="player-label">${s.gapping ? '<em>Your turn, recite…</em> · ' : ''}${label}</span>
         </div>
         <div class="player-ctrls">
@@ -1667,14 +1820,18 @@ function setTucked(on) {
   bar.classList.toggle('tucked', on);
 }
 
-const hoverPointer = matchMedia('(hover: hover)');
+// A mouse over the bar keeps it open. Tracked with pointer events: the browser's :hover can stay on
+// the bar after it hides under the pointer (Stop on the session screen).
+let barHovered = false;
+bar.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') barHovered = true; });
+bar.addEventListener('pointerleave', () => { barHovered = false; });
 // tuck unless the bar is in use: paused, hovered with a mouse, or holding keyboard focus
 function scheduleTuck(ms = TUCK_AFTER) {
   clearTimeout(tuckTimer);
   tuckTimer = setTimeout(() => {
     tuckTimer = 0;
-    if (!player.session || player.paused) return;
-    if ((hoverPointer.matches && bar.matches(':hover')) || bar.querySelector(':focus-visible')) { scheduleTuck(ms); return; }
+    if (!player.session || player.paused || $('.session-page')) return;
+    if (barHovered || bar.querySelector(':focus-visible')) { scheduleTuck(ms); return; }
     setTucked(true);
   }, ms);
 }
@@ -1741,7 +1898,7 @@ bar.addEventListener('click', (e) => {
   if (e.target.closest('[data-move]')) { moveOnPlaying(); scheduleTuck(); return; }
   if (e.target.closest('[data-untuck]')) { setTucked(false); scheduleTuck(5000); return; }
   const dock = e.target.closest('[data-dock]')?.dataset.dock;
-  if (dock === 'play') { player.unlock(); startRange(); }
+  if (dock === 'play') { player.unlock(); playAndOpen(startRange); }
   else if (dock === 'range') {
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     $('.range-list')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
@@ -1750,7 +1907,7 @@ bar.addEventListener('click', (e) => {
 
 // ---------- settings ----------
 
-const APP_VERSION = '2026.12.17-2';
+const APP_VERSION = '2026.12.17-3';
 
 const selectRow = (name, label, options, value) => `
   <label class="row">
@@ -1799,7 +1956,7 @@ function settingsView() {
       <div class="list">
         <div class="row"><span class="row-label">Version</span><span class="row-value" id="app-version">${APP_VERSION}</span></div>
       </div>
-      <p class="list-footer">Text and tajweed: Quran.com. Quran font: KFGQPC Uthmanic Script Hafs, © King Fahd Glorious Quran Printing Complex. Recitations and ayah timings: mp3quran.net.</p>
+      <p class="list-footer">Text, tajweed and translation (Saheeh International): Quran.com. Quran font: KFGQPC Uthmanic Script Hafs, © King Fahd Glorious Quran Printing Complex. Recitations and ayah timings: mp3quran.net.</p>
     </form>`;
 
   const form = $('#settings-form');
