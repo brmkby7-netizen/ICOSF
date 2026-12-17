@@ -18,7 +18,6 @@ let settings = store.getSettings();
 let chapters = [];
 let current = null; // { num, chapter, verses, timings, audioUrl }
 let cleanup = null;
-let lastHighlighted = null;
 
 player.setRate(settings.speed);
 applyTheme();
@@ -321,22 +320,11 @@ function surahBanner(n) {
     ${c.bismillah_pre ? `<p class="ar mushaf-basmala" lang="ar" dir="rtl">${BASMALA}</p>` : ''}`;
 }
 
-// Ayat as one running text, each with its end marker; `ids` gives each ayah id="aN" (one surah only)
-const mushafAyat = (surah, verses, { ids = false, memorized = null } = {}) => verses.map((v) => `<span class="pv-ayah${memorized?.has(v.n) ? ' memorized' : ''}" data-s="${surah}" data-n="${v.n}"${ids ? ` id="a${v.n}"` : ''}>${v.html}<span class="ayah-end"> ${arNum(v.n)}</span></span>`).join(' ');
+// Ayat as one running text, each with its end marker
+const mushafAyat = (verses) => verses.map((v) => `${v.html}<span class="ayah-end"> ${arNum(v.n)}</span>`).join(' ');
 
 async function pageParts(page) {
   return Promise.all(pages.partsOnPage(page).map(async (p) => ({ ...p, verses: (await api.getVerses(p.surah)).slice(p.from - 1, p.to) })));
-}
-
-// The surah page's Page layout: this surah's ayat, page by page
-function surahPagesHtml(num, verses, memorized) {
-  const list = pages.pagesOf(num);
-  if (!list.length) return `<section class="pv-block"><p class="ar mushaf-text" lang="ar" dir="rtl">${mushafAyat(num, verses, { ids: true, memorized })}</p></section>`;
-  return list.map((pg) => `
-    <section class="pv-block" data-page="${pg.page}" aria-label="Page ${pg.page}">
-      <header class="pv-head"><span>Page ${pg.page}</span><span>Juz ${juzOfPage(pg.page)}</span></header>
-      <p class="ar mushaf-text" lang="ar" dir="rtl">${mushafAyat(num, verses.slice(pg.from - 1, pg.to), { ids: true, memorized })}</p>
-    </section>`).join('');
 }
 
 // ---------- read: the Mushaf page by page ----------
@@ -382,7 +370,7 @@ async function readerView(arg) {
     $('#spread').innerHTML = data.map(({ p, parts }) => `
       <article class="mushaf-page" aria-label="Page ${p}">
         <header class="mp-head"><span class="ar" lang="ar">${esc(parts.map((x) => chapters[x.surah - 1].name_arabic).join(' · '))}</span><span class="mp-juz">Juz ${juzOfPage(p)}</span></header>
-        <div class="mp-body">${parts.map((x) => `${x.from === 1 ? surahBanner(x.surah) : ''}<p class="ar mushaf-text" lang="ar" dir="rtl">${mushafAyat(x.surah, x.verses)}</p>`).join('')}</div>
+        <div class="mp-body">${parts.map((x) => `${x.from === 1 ? surahBanner(x.surah) : ''}<p class="ar mushaf-text" lang="ar" dir="rtl">${mushafAyat(x.verses)}</p>`).join('')}</div>
         <footer class="mp-foot">${arNum(p)}</footer>
       </article>`).join('');
     const parts = data.flatMap((d) => d.parts);
@@ -561,8 +549,6 @@ async function surahView(n, at) {
   current.autoplay = at === 'play';
   store.addRecent(n);
   renderSurah();
-  const offTime = player.onTime(highlight);
-  cleanup = () => { offTime(); lastHighlighted = null; };
 }
 
 function selectOptions(max, selected) {
@@ -573,15 +559,13 @@ function selectOptions(max, selected) {
 
 function renderSurah() {
   const { num, chapter, verses } = current;
-  const mem = store.getMemorizedSet(num);
   const plan = current.initial || store.getPlan(num);
   const from = plan ? plan.from : 1;
   const to = plan ? plan.to : Math.min(verses.length, 5);
 
   view.innerHTML = `
     <a href="#/surahs" class="back">${icons.back}<span>Memorize</span></a>
-    <div class="surah-split">
-    <div class="surah-side">
+    <div class="surah-page">
     <header class="surah-head">
       <p class="ar surah-title-ar" lang="ar" dir="rtl">${esc(chapter.name_arabic)}</p>
       <h1>${esc(chapter.name_simple)}</h1>
@@ -644,36 +628,8 @@ function renderSurah() {
         <p class="list-footer plan" id="end-note" hidden></p>
       </div>
     </section>
-
-    </div>
-    <div class="surah-main">
-    <div class="text-head">
-      <h2 class="list-header">Text</h2>
-      <div class="seg-control layout-mode" role="radiogroup" aria-label="Text layout">
-        <button type="button" role="radio" data-layout="ayah" aria-checked="${settings.layout !== 'page'}">Ayah by ayah</button>
-        <button type="button" role="radio" data-layout="page" aria-checked="${settings.layout === 'page'}">Page</button>
-      </div>
-    </div>
-    <div class="mem-bar">
-      <span id="mem-count"></span>
-      <span class="mem-actions">
-        <button class="link" id="hide-text" type="button" aria-pressed="false">Hide text</button>
-        <button class="link" id="mark-all" type="button">Mark all memorized</button>
-        <button class="link" id="clear-all" type="button">Clear</button>
-      </span>
-    </div>
-
-    ${chapter.bismillah_pre ? '<p class="ar basmala" lang="ar" dir="rtl">بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</p>' : ''}
-
-    ${tajweedLegend()}
-
-    <div class="ayat${settings.showTranslation ? '' : ' no-tr'}${settings.tajweed ? '' : ' no-tajweed'}${settings.layout === 'page' ? ' layout-page' : ''}" id="ayat">
-      ${ayatHtml(num, verses, mem)}
-    </div>
-    </div>
     </div>`;
 
-  updateMemCount();
   watchStart($('#start'));
 
   $('#reciter-btn').addEventListener('click', () => openReciterPicker(changeReciter));
@@ -706,125 +662,7 @@ function renderSurah() {
   $('#start').addEventListener('click', startRange);
   $('#move-on').addEventListener('click', moveOn);
 
-  view.querySelector('.layout-mode').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-layout]');
-    if (!b || b.dataset.layout === settings.layout) return;
-    saveSettings({ layout: b.dataset.layout });
-    for (const x of view.querySelectorAll('.layout-mode [data-layout]')) x.setAttribute('aria-checked', String(x === b));
-    const box = $('#ayat');
-    box.classList.toggle('layout-page', settings.layout === 'page');
-    box.innerHTML = ayatHtml(num, verses, store.getMemorizedSet(num));
-    lastHighlighted = null;
-    markFixedAyat();
-  });
-
-  $('#ayat').addEventListener('click', (e) => {
-    // Page layout: tap an ayah to hear it (or, with the text hidden, to check it)
-    const pv = e.target.closest('.pv-ayah');
-    if (pv) {
-      if ($('#ayat').classList.contains('test-mode')) pv.classList.toggle('revealed');
-      else playOne(Number(pv.dataset.n));
-      return;
-    }
-    const art = e.target.closest('.ayah');
-    if (!art) return;
-    const n = Number(art.dataset.n);
-    if (e.target.closest('.mem')) toggleMemorized(n, art);
-    else if (e.target.closest('.play-one')) playOne(n);
-    else if (e.target.closest('.fix-one')) openTimingFix(n);
-    else if (e.target.closest('.ayah-text') && $('#ayat').classList.contains('test-mode')) {
-      e.target.closest('.ayah-text').classList.toggle('revealed');
-    }
-  });
-
-  $('#hide-text').addEventListener('click', (e) => {
-    const on = $('#ayat').classList.toggle('test-mode');
-    e.target.setAttribute('aria-pressed', String(on));
-    e.target.textContent = on ? 'Show text' : 'Hide text';
-    for (const el of document.querySelectorAll('.ayah-text.revealed, .pv-ayah.revealed')) el.classList.remove('revealed');
-    if (on) toast('Recite from memory. Tap an ayah to check it.');
-  });
-
-  $('#mark-all').addEventListener('click', () => {
-    const all = verses.map((v) => v.n);
-    store.setMemorized(num, new Set(all));
-    const added = revision.addKnown(num, all, { spread: true });
-    refreshMemorized();
-    updateDueBadge();
-    toast(`${chapter.name_simple} marked as memorized${added ? ' and added to Revise' : ''}. Masha’Allah!`);
-  });
-  $('#clear-all').addEventListener('click', () => {
-    if (!store.countMemorized(num)) return;
-    if (!confirm(`Clear memorized marks for ${chapter.name_simple}? These ayat will also leave Revise.`)) return;
-    revision.remove(num, [...store.getMemorizedSet(num)]);
-    store.setMemorized(num, new Set());
-    updateDueBadge();
-    refreshMemorized();
-  });
-
   loadAudioState();
-}
-
-const TAJWEED_KEY = [
-  ['madd-6', 'Necessary madd · 6'],
-  ['madd-4', 'Obligatory madd · 4–5'],
-  ['madd-246', 'Permissible madd · 2, 4, 6'],
-  ['madd-2', 'Normal madd · 2'],
-  ['ghunnah', 'Ghunnah · ikhfa · iqlab · idgham with ghunnah'],
-  ['qalqalah', 'Qalqalah'],
-  ['silent', 'Not pronounced · idgham without ghunnah'],
-];
-
-function tajweedLegend() {
-  return `<details class="tajweed-key"${settings.tajweed ? '' : ' hidden'}>
-    <summary>Tajweed colors</summary>
-    <ul>${TAJWEED_KEY.map(([k, label]) => `<li><span class="swatch sw-${k}"></span>${label}</li>`).join('')}</ul>
-  </details>`;
-}
-
-// The surah's text in the chosen layout: one card per ayah, or running text page by page
-const ayatHtml = (num, verses, mem) => (settings.layout === 'page' ? surahPagesHtml(num, verses, mem) : verses.map((v) => ayahHtml(v, mem.has(v.n))).join(''));
-
-const ayahHtml = (v, memorized) => `
-  <article class="ayah${memorized ? ' memorized' : ''}" data-n="${v.n}" id="a${v.n}">
-    <div class="ayah-tools">
-      <span class="ayah-num">${v.n}</span>
-      <button class="icon-btn play-one" type="button" aria-label="Play ayah ${v.n}" title="Play this ayah">${icons.play}</button>
-      <button class="icon-btn fix-one" type="button" aria-label="Adjust timing of ayah ${v.n}" title="Adjust timing" hidden>${icons.clock}</button>
-      <button class="icon-btn mem" type="button" aria-pressed="${memorized}" aria-label="Memorized ayah ${v.n}" title="Mark as memorized">${icons.check}</button>
-    </div>
-    <p class="ar ayah-text" lang="ar" dir="rtl">${v.html} <span class="ayah-end">${arNum(v.n)}</span></p>
-    <p class="tr">${esc(v.translation)}</p>
-  </article>`;
-
-function updateMemCount() {
-  const n = store.countMemorized(current.num);
-  const total = current.verses.length;
-  $('#mem-count').innerHTML = `<strong>${n}</strong> of ${total} memorized ${progressBar(pct(n, total))}`;
-}
-
-function toggleMemorized(n, art) {
-  const set = store.getMemorizedSet(current.num);
-  set.has(n) ? set.delete(n) : set.add(n);
-  store.setMemorized(current.num, set);
-  const on = set.has(n);
-  if (on) revision.addKnown(current.num, [n]);
-  else revision.remove(current.num, [n]);
-  updateDueBadge();
-  art.classList.toggle('memorized', on);
-  art.querySelector('.mem').setAttribute('aria-pressed', String(on));
-  updateMemCount();
-  if (on && set.size === current.verses.length) toast(`You’ve memorized all of ${current.chapter.name_simple}. Masha’Allah!`);
-}
-
-function refreshMemorized() {
-  const set = store.getMemorizedSet(current.num);
-  for (const art of document.querySelectorAll('.ayah, .pv-ayah')) {
-    const on = set.has(Number(art.dataset.n));
-    art.classList.toggle('memorized', on);
-    art.querySelector('.mem')?.setAttribute('aria-pressed', String(on));
-  }
-  updateMemCount();
 }
 
 // Loads the chosen reciter's audio and timings for the open surah. Returns true when practice can start.
@@ -834,7 +672,6 @@ async function loadAudioState() {
   const box = $('#audio-status');
   const controls = $('#practice-controls');
   current.timings = null;
-  markFixedAyat();
   current.audioUrl = api.audioUrl(r, num);
   controls.hidden = true;
   box.innerHTML = loading('Loading recitation…');
@@ -860,7 +697,6 @@ async function loadAudioState() {
   }
 
   current.timings = store.withFixes(r.id, num, timings);
-  markFixedAyat();
   const marked = Math.min(maxContiguous(timings), verses.length);
   const saved = await api.isSavedOffline(current.audioUrl);
   const offlineBtn = `<button class="link" id="offline" type="button">${saved ? 'Saved offline ✓ · Remove' : 'Save audio for offline'}</button>`;
@@ -882,7 +718,7 @@ async function loadAudioState() {
     ) + `<p class="small muted status-line">${offlineBtn}</p>`;
   } else {
     const label = source === 'official' ? 'Ayah timings by mp3quran.net'
-      : source === 'auto' ? `Ayah timings detected automatically. If an ayah starts or stops in the wrong place, tap its ${icons.clock} to fix it · <a href="#/mark/${num}">Mark all yourself</a>`
+      : source === 'auto' ? `Ayah timings detected automatically · <a href="#/mark/${num}">Mark them yourself</a>`
         : `Timings marked by you · <a href="#/mark/${num}">Re-mark</a> · <button class="link" id="clear-timings" type="button">${api.reciter(settings.reciter).bundled ? 'Use automatic timings' : 'Delete'}</button>`;
     box.innerHTML = `<p class="small muted status-line">${label} · ${offlineBtn}</p>`;
   }
@@ -1274,14 +1110,6 @@ async function moveOnPage() {
   await startSession({ steps: rangeSteps(next), gap: r.gap, repeats: r.repeats, link: r.link, title: `page ${np.page}`, range: true, loop: { from: next.from, to: next.to } });
 }
 
-async function playOne(n) {
-  if (!current.timings?.[n]) {
-    toast(settings.reciter === 'sobhi' ? 'Mark the ayah timings for this surah first.' : 'Timings for this ayah aren’t available yet.');
-    return;
-  }
-  await startSession({ steps: [{ kind: 'ayah', from: n, to: n, repeats: 1 }], gap: 0, title: `ayah ${n}` });
-}
-
 async function playFull() {
   await startSession({ steps: [{ kind: 'full', from: 1, to: 1, repeats: 1 }], gap: 0, title: '' });
 }
@@ -1332,28 +1160,6 @@ async function toggleOffline(saved) {
   loadAudioState();
 }
 
-function highlight(t, session) {
-  const step = session.steps[session.i];
-  const timings = session.timings || current?.timings;
-  if (!current || session.meta.surah !== current.num || step.kind === 'full' || !timings) return;
-  let playing = null;
-  for (let k = step.from; k <= step.to; k++) {
-    const seg = timings[k];
-    if (seg && t >= seg.start - 50 && t < seg.end) { playing = k; break; }
-  }
-  if (playing === lastHighlighted) return;
-  document.querySelector('.ayah.playing')?.classList.remove('playing');
-  lastHighlighted = playing;
-  if (playing == null) return;
-  const el = document.getElementById(`a${playing}`);
-  if (!el) return;
-  el.classList.add('playing');
-  if (settings.autoscroll && !document.hidden) {
-    const r = el.getBoundingClientRect();
-    if (r.top < 80 || r.bottom > innerHeight - 140) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
-}
-
 // Where a reciter's timings come from: mp3quran's published timings, the user's own marks,
 // or timings detected automatically and shipped with the app.
 async function rawTimings(r, surah) {
@@ -1362,137 +1168,6 @@ async function rawTimings(r, surah) {
   if (mine) return { timings: mine, source: 'mine' };
   const auto = await api.getBundledTimings(r, surah);
   return { timings: auto, source: auto ? 'auto' : null };
-}
-
-// ---------- per-ayah timing fixes ----------
-
-function markFixedAyat() {
-  for (const art of document.querySelectorAll('.ayah')) {
-    const t = current?.timings?.[art.dataset.n];
-    art.classList.toggle('timing-fixed', !!t?.fixed);
-    art.querySelector('.fix-one')?.toggleAttribute('hidden', !t);
-  }
-}
-
-const fixDlg = $('#fix-timing');
-const fixAudio = new Audio();
-fixAudio.preload = 'auto';
-let fix = null; // { n, start, end, original, prevEnd, nextStart }
-let fixTimer = null;
-
-const fmtClock = (ms) => {
-  const s = Math.max(0, ms) / 1000;
-  return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
-};
-
-function stopClip() {
-  clearInterval(fixTimer);
-  fixTimer = null;
-  fixAudio.pause();
-  $('#fix-mark').hidden = true;
-}
-
-async function playClip(fromMs, toMs, { marking = false } = {}) {
-  stopClip();
-  if (player.session) player.pause();
-  fixAudio.currentTime = Math.max(0, fromMs) / 1000;
-  try { await fixAudio.play(); } catch { toast('Couldn’t play the audio. Check your connection.'); return; }
-  $('#fix-mark').hidden = !marking;
-  fixTimer = setInterval(() => {
-    const t = fixAudio.currentTime * 1000;
-    $('#fix-clock').textContent = fmtClock(t);
-    if (t >= toMs || fixAudio.ended) stopClip();
-  }, 50);
-}
-
-function renderFix() {
-  $('#fix-start').textContent = fmtClock(fix.start);
-  $('#fix-end').textContent = fmtClock(fix.end);
-  $('#fix-reset').disabled = !fix.wasFixed && fix.start === fix.original.start && fix.end === fix.original.end;
-}
-
-async function openTimingFix(n) {
-  const r = api.reciter(settings.reciter);
-  const t = current.timings?.[n];
-  if (!t) return;
-  // The original (unfixed) timing, for "Reset".
-  const { timings: raw } = await rawTimings(r, current.num);
-  const original = raw?.[n] ? { start: raw[n].start, end: raw[n].end } : { start: t.start, end: t.end };
-  fix = { n, start: t.start, end: t.end, original, wasFixed: !!t.fixed, reciter: r };
-  $('#fix-title').textContent = `Adjust timing · ayah ${n}`;
-  $('#fix-clock').textContent = '';
-  const src = await api.resolveAudio(current.audioUrl);
-  if (fixAudio.dataset.key !== current.audioUrl) { fixAudio.src = src; fixAudio.dataset.key = current.audioUrl; }
-  renderFix();
-  nav.openSheet(fixDlg);
-}
-
-fixDlg.addEventListener('close', stopClip);
-fixDlg.addEventListener('click', (e) => {
-  if (e.target === fixDlg) { fixDlg.close(); return; }
-  const nudge = e.target.closest('[data-nudge]')?.dataset.nudge;
-  if (nudge) {
-    const [edge, delta] = nudge.split(':');
-    fix[edge] = Math.max(0, fix[edge] + Number(delta));
-    if (fix.end <= fix.start + 300) {
-      if (edge === 'start') fix.start = fix.end - 300; else fix.end = fix.start + 300;
-    }
-    renderFix();
-    if (edge === 'start') playClip(fix.start, fix.start + 2500);
-    else playClip(fix.end - 2500, fix.end);
-    return;
-  }
-  const hear = e.target.closest('[data-hear]')?.dataset.hear;
-  if (hear === 'start') playClip(fix.start, fix.start + 3000);
-  else if (hear === 'end') playClip(fix.end - 3000, fix.end);
-  else if (hear === 'ayah') playClip(fix.start, fix.end);
-  else if (hear === 'around') playClip(fix.start - 3000, fix.end + 3000, { marking: true });
-  const mark = e.target.closest('[data-mark]')?.dataset.mark;
-  if (mark) {
-    const t = Math.round(fixAudio.currentTime * 1000);
-    if (mark === 'start' && t < fix.end - 300) fix.start = t;
-    else if (mark === 'end' && t > fix.start + 300) fix.end = t;
-    else { toast(mark === 'start' ? 'The start must be before the end.' : 'The end must be after the start.'); return; }
-    renderFix();
-  }
-});
-
-$('#fix-reset').addEventListener('click', () => {
-  fix.start = fix.original.start;
-  fix.end = fix.original.end;
-  const fixes = store.getTimingFixes(fix.reciter.id, current.num);
-  delete fixes[fix.n];
-  if ($('#fix-neighbours').checked) { delete fixes[fix.n - 1]; delete fixes[fix.n + 1]; }
-  store.setTimingFixes(fix.reciter.id, current.num, fixes);
-  fix.wasFixed = false;
-  applyFixes();
-  renderFix();
-  toast(`Ayah ${fix.n} is back to its original timing.`);
-});
-
-$('#fix-save').addEventListener('click', () => {
-  const { n, reciter: r } = fix;
-  const fixes = store.getTimingFixes(r.id, current.num);
-  fixes[n] = [Math.round(fix.start), Math.round(fix.end)];
-  if ($('#fix-neighbours').checked) {
-    const prev = current.timings[n - 1];
-    const next = current.timings[n + 1];
-    // Only when the edge stays inside the neighbour, so it is never squeezed to nothing.
-    if (prev && fix.start > prev.start + 500) fixes[n - 1] = [prev.start, Math.round(fix.start)];
-    if (next && fix.end < next.end - 500) fixes[n + 1] = [Math.round(fix.end), next.end];
-  }
-  store.setTimingFixes(r.id, current.num, fixes);
-  applyFixes();
-  fixDlg.close();
-  toast(`Saved the timing for ayah ${n}.`);
-});
-
-async function applyFixes() {
-  const r = api.reciter(settings.reciter);
-  const { timings: raw } = await rawTimings(r, current.num);
-  current.timings = store.withFixes(r.id, current.num, raw);
-  markFixedAyat();
-  updatePlan();
 }
 
 // ---------- marking ----------
@@ -1812,7 +1487,7 @@ async function progressView() {
     <h2 class="list-header">By surah</h2>
     ${inProgress.length
       ? `<ol class="list surah-list">${inProgress.map(surahRow).join('')}</ol>`
-      : `<div class="empty"><p class="muted">Nothing marked yet. Open a surah and tap ✓ next to each ayah you’ve memorized.</p><a class="btn" href="#/surahs">Start memorizing</a></div>`}`;
+      : `<div class="empty"><p class="muted">No memorized ayat saved on this device.</p><a class="btn" href="#/surahs">Start memorizing</a></div>`}`;
 }
 
 // ---------- keep the screen on while practising ----------
@@ -1866,10 +1541,6 @@ let wasPaused = false;
 player.onState((s) => {
   if (s.error) toast(s.error, 5000);
   if (s.done && current && s.meta?.surah === current.num && $('#plan')) updatePlan();
-  if (!s.active) {
-    document.querySelector('.ayah.playing')?.classList.remove('playing');
-    lastHighlighted = null;
-  }
   if (!s.active || s.paused) { clearTimeout(tuckTimer); tuckTimer = 0; setTucked(false); }
   else if (!wasActive || wasPaused) { setTucked(false); scheduleTuck(); }   // just started or resumed
   wasActive = s.active;
@@ -2079,7 +1750,7 @@ bar.addEventListener('click', (e) => {
 
 // ---------- settings ----------
 
-const APP_VERSION = '2026.12.17-1';
+const APP_VERSION = '2026.12.17-2';
 
 const selectRow = (name, label, options, value) => `
   <label class="row">
@@ -2101,10 +1772,7 @@ function settingsView() {
       <div class="list">
         ${selectRow('theme', 'Appearance', [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']], settings.theme)}
         ${switchRow('tajweed', 'Tajweed colors', settings.tajweed)}
-        ${switchRow('showTranslation', 'English translation', settings.showTranslation)}
-        ${switchRow('autoscroll', 'Follow the recitation', settings.autoscroll)}
       </div>
-      <p class="list-footer">The translation is Saheeh International. “Follow the recitation” scrolls to the ayah being recited.</p>
 
       <h2 class="list-header">Playback</h2>
       <div class="list">
@@ -2131,7 +1799,7 @@ function settingsView() {
       <div class="list">
         <div class="row"><span class="row-label">Version</span><span class="row-value" id="app-version">${APP_VERSION}</span></div>
       </div>
-      <p class="list-footer">Text, tajweed and translation: Quran.com. Quran font: KFGQPC Uthmanic Script Hafs, © King Fahd Glorious Quran Printing Complex. Recitations and ayah timings: mp3quran.net.</p>
+      <p class="list-footer">Text and tajweed: Quran.com. Quran font: KFGQPC Uthmanic Script Hafs, © King Fahd Glorious Quran Printing Complex. Recitations and ayah timings: mp3quran.net.</p>
     </form>`;
 
   const form = $('#settings-form');
@@ -2139,9 +1807,7 @@ function settingsView() {
     if (e.target.id === 'import') return;
     saveSettings({
       theme: form.theme.value,
-      showTranslation: form.showTranslation.checked,
       tajweed: form.tajweed.checked,
-      autoscroll: form.autoscroll.checked,
       keepAwake: form.keepAwake.checked,
       speed: Number(form.speed.value),
       reviewCap: Number(form.reviewCap.value),

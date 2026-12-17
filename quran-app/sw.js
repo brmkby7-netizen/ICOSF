@@ -1,6 +1,6 @@
 // Service worker: app shell + Quran text/translation/timings cached for offline use.
 // Recitation audio is saved separately (on request) by the app in the "qm-audio" cache.
-const VERSION = '2026.12.17-1';
+const VERSION = '2026.12.17-2';
 const SHELL_CACHE = `qm-shell-${VERSION}`;
 const DATA_CACHE = 'qm-data-v1';
 // Anything else is removed on update, including the speech model an earlier version could download ('qm-recite').

@@ -27,7 +27,6 @@ export class Player {
     this.rate = 1;
     this.token = 0;
     this.stateListeners = new Set();
-    this.timeListeners = new Set();
 
     this.audio.addEventListener('error', () => {
       if (!this.session || !this.audio.src) return;
@@ -61,7 +60,6 @@ export class Player {
     const done = () => { a.muted = false; };
     if (p) p.then(() => { this.selfPaused = !a.paused; a.pause(); done(); }).catch(done); else done();
   }
-  onTime(fn) { this.timeListeners.add(fn); return () => this.timeListeners.delete(fn); }
 
   snapshot() {
     const s = this.session;
@@ -95,13 +93,7 @@ export class Player {
   }
 
   _emitTime() {
-    if (!this.session) return;
-    // while muted (a jump or a gap) the position isn't the ayah being recited
-    if (!this.gapping && !this.audio.muted) {
-      const t = this.audio.currentTime * 1000;
-      for (const fn of this.timeListeners) fn(t, this.session);
-    }
-    this._tick?.();
+    if (this.session) this._tick?.();
   }
 
   // pause the element ourselves (so the 'pause' listener knows it wasn't the system)

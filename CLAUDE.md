@@ -13,7 +13,7 @@ In `quran-app/css/styles.css` nested radii are written as `calc()` from the oute
 Applied in Hifz, with the skill's visual check as the standard (the gap must look even all the way round):
 - Something painted in a card's corner keeps the **same gap on both sides** of the corner, and that gap is
   small: `--corner-gap: 6px`, so its radius is `--r-inset: calc(var(--r-card) - var(--corner-gap))` = 6px
-  (favorite chips, the Revise buttons, the "Play around this ayah" card).
+  (favorite chips, the Revise buttons).
 - Don't rely on the large-padding allowance where an element visibly sits in a corner: at 12–16px from a 12px
   corner no radius looks concentric. Either bring it to the corner gap, or drop its shape (the surah numbers
   and ayah numbers are plain numbers for this reason).

@@ -25,14 +25,11 @@ function remove(key) {
 
 const DEFAULTS = {
   reciter: 'abkar',
-  showTranslation: true,
   tajweed: true,
-  autoscroll: true,
   keepAwake: true,
   favoriteReciters: [],
   rangeMode: 'ayat',
   browseMode: 'surah',
-  layout: 'ayah',        // the surah page's text: 'ayah' (one card per ayah) or 'page' (continuous, like the Mushaf)
   readerScale: 1,
   theme: 'auto',
   repeats: 3,
@@ -53,13 +50,6 @@ export const getMemorizedSet = (surah) => new Set(memorized[surah] || []);
 export const countMemorized = (surah) => (memorized[surah] || []).length;
 export const totalMemorized = () =>
   Object.values(memorized).reduce((n, list) => n + list.length, 0);
-
-export function setMemorized(surah, set) {
-  const list = [...set].sort((a, b) => a - b);
-  if (list.length) memorized[surah] = list;
-  else delete memorized[surah];
-  return write('memorized', memorized);
-}
 
 // Last practice range, used for "Continue".
 export const getLast = () => read('last', null);
@@ -105,12 +95,7 @@ export const setTimings = (reciterId, surah, list) => write(`timings.${reciterId
 export const clearTimings = (reciterId, surah) => remove(`timings.${reciterId}.${surah}`);
 
 // Per-ayah timing fixes, applied on top of any reciter's timings: { [ayah]: [startMs, endMs] }
-export const getTimingFixes = (reciterId, surah) => read(`timingfix.${reciterId}.${surah}`, {});
-export function setTimingFixes(reciterId, surah, fixes) {
-  if (Object.keys(fixes).length) return write(`timingfix.${reciterId}.${surah}`, fixes);
-  remove(`timingfix.${reciterId}.${surah}`);
-  return true;
-}
+const getTimingFixes = (reciterId, surah) => read(`timingfix.${reciterId}.${surah}`, {});
 
 // Timings with the user's fixes applied.
 export function withFixes(reciterId, surah, timings) {

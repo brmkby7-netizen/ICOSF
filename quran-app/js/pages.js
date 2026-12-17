@@ -39,7 +39,7 @@ export function today(t = new Date()) {
   return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}`;
 }
 
-// The page to learn next in this surah: the first with an ayah not yet memorized (✓ or moved on).
+// The page to learn next in this surah: the first with an ayah not marked as memorized.
 // `max`: the last ayah with timings, so the page can be practised.
 export function nextToLearn(surah, memorized, max) {
   for (const part of pagesOf(surah)) {

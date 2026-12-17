@@ -3,8 +3,6 @@
 // New ayat (those that leave the Move on window) come back after ~6 hours, then the next
 // morning, then after 2, 3 and 7 days. After that the gap doubles on each good review, up to
 // the user's maximum gap (default 30 days), so nothing goes unrevised for longer than that.
-// Ayat ticked as already memorized join further along the ladder (next check tomorrow, then
-// weekly and longer).
 import * as store from './storage.js';
 
 const DAY = 86400000;
@@ -71,22 +69,6 @@ export function addNew(surah, ayat, now = Date.now()) {
     all[k] = { d: now + STEPS[0] * DAY, s: 0, i: 0, l: 0, r: 0, t: now };
     added++;
   }
-  if (added) store.saveReviews(all);
-  return added;
-}
-
-// Already-memorized ayat. With `spread`, a large batch is spread over the next two weeks so it
-// doesn't all fall due on the same day.
-export function addKnown(surah, ayat, { spread = false, now = Date.now() } = {}) {
-  const all = store.getReviews();
-  let added = 0;
-  ayat.forEach((a, idx) => {
-    const k = keyOf(surah, a);
-    if (all[k]) return;
-    const offset = spread ? 1 + (Math.floor(idx / MAX_PASSAGE) % 14) : 1;
-    all[k] = { d: dueAfter(offset, now), s: LONG_TERM, i: STEPS[LONG_TERM - 1], l: 0, r: 0, t: now };
-    added++;
-  });
   if (added) store.saveReviews(all);
   return added;
 }

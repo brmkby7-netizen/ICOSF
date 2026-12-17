@@ -1,7 +1,6 @@
-// Data sources: Quran.com (text, tajweed, translation) and mp3quran.net (audio + ayah timings).
+// Data sources: Quran.com (text, tajweed) and mp3quran.net (audio + ayah timings).
 const QURAN = 'https://api.quran.com/api/v4';
 const MP3 = 'https://mp3quran.net/api/v3';
-const TRANSLATION_ID = 20; // Saheeh International
 const AUDIO_CACHE = 'qm-audio';
 
 // Reciters. Every mp3quran.net recording with published ayah timings (Hafs) can loop ayat
@@ -93,15 +92,6 @@ function getJson(url) {
   memo.set(url, p);
   p.catch(() => memo.delete(url));
   return p;
-}
-
-const decoder = document.createElement('textarea');
-function cleanTranslation(html) {
-  const stripped = String(html || '')
-    .replace(/<sup[^>]*>.*?<\/sup>/gi, '')
-    .replace(/<[^>]+>/g, '');
-  decoder.innerHTML = stripped;
-  return decoder.value.replace(/\s+/g, ' ').trim();
 }
 
 export async function getChapters() {
@@ -226,20 +216,18 @@ function tajweedHtml(display, markup) {
 const stripAyahNumber = (t) => String(t || '').replace(/[\s ]*[٠-٩]+\s*$/, '').trim();
 
 export async function getVerses(surah) {
-  const [display, tajweed, english] = await Promise.all([
+  const [display, tajweed] = await Promise.all([
     getJson(`${QURAN}/quran/verses/qpc_hafs?chapter_number=${surah}`),
     getJson(`${QURAN}/quran/verses/uthmani_tajweed?chapter_number=${surah}`).catch(() => null),
-    getJson(`${QURAN}/quran/translations/${TRANSLATION_ID}?chapter_number=${surah}`),
   ]);
   const tjByKey = new Map((tajweed?.verses || []).map((v) => [v.verse_key, v.text_uthmani_tajweed]));
-  return display.verses.map((v, i) => {
+  return display.verses.map((v) => {
     const text = stripAyahNumber(v.text_qpc_hafs);
     const markup = tjByKey.get(v.verse_key);
     return {
       n: Number(v.verse_key.split(':')[1]),
       text,
       html: markup ? tajweedHtml(text, markup) : escape(text),
-      translation: cleanTranslation(english.translations[i]?.text),
     };
   });
 }
